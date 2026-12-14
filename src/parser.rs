@@ -5,10 +5,11 @@ use core::cmp::Ordering;
 use bigdecimal::BigDecimal;
 use bigdecimal::num_bigint::{BigInt, BigUint, Sign as BigSign};
 
-use crate::error::{BuildError, Constraint, NumberError, Reason};
+use crate::error::{BuildError, Constraint, NumberError};
 use crate::exact::Exact;
 use crate::forms::{BasedIntegerForm, NumberForm, SpecialValue, SpecialValueForm};
 use crate::grammar::NumberGrammar;
+use crate::read::{FromNumber, With};
 
 /// The digits that a bound or a step may have, and the power of ten beside them either way.
 const BOUND_DIGITS: usize = 1024;
@@ -78,7 +79,15 @@ impl NumberParser {
         &self,
         text: &(impl AsRef<[u8]> + ?Sized),
     ) -> Result<T, NumberError> {
-        T::read(self, text.as_ref())
+        let text = text.as_ref();
+        let form = self.grammar.parse_bytes(text)?;
+        let with = With {
+            text: Some(text),
+            integral_digits: self.integral_decimals.then_some(self.grammar.max_length),
+        };
+        let value = T::read(&form, with)?;
+        self.judge(&form)?;
+        Ok(value)
     }
 
     /// Holds a form to the bounds and the step, once its type has taken it.
@@ -139,92 +148,6 @@ fn based(
 ) -> Exact<impl DoubleEndedIterator<Item = u8> + Clone + use<>> {
     let digits = form.to_bigint().magnitude().to_string().into_bytes();
     Exact::new(form.is_negative(), digits.into_iter(), 0)
-}
-
-mod sealed {
-    use super::{NumberError, NumberParser};
-
-    pub trait Read: Sized {
-        fn read(parser: &NumberParser, text: &[u8]) -> Result<Self, NumberError>;
-    }
-}
-
-/// A type that a [`NumberParser`] reads a text to: `i64`, `f64`, `BigInt` and `BigDecimal`.
-///
-/// It cannot be implemented elsewhere.
-#[diagnostic::on_unimplemented(
-    message = "a `NumberParser` does not read to `{Self}`",
-    note = "it reads to `i64`, `f64`, and the `BigInt` and `BigDecimal` of `ltr8_number::bigdecimal`"
-)]
-pub trait FromNumber: sealed::Read {}
-
-const SPECIAL_VALUE: NumberError = NumberError::syntax(Reason::SpecialValue, 0);
-const RANGE: NumberError = NumberError::syntax(Reason::Range, 0);
-
-impl FromNumber for i64 {}
-
-impl sealed::Read for i64 {
-    fn read(parser: &NumberParser, text: &[u8]) -> Result<Self, NumberError> {
-        let form = parser.grammar.parse_bytes(text)?;
-        let value = match &form {
-            NumberForm::Integer(form) => form.to_i64().ok_or(RANGE)?,
-            NumberForm::BasedInteger(form) => form.to_i64().ok_or(RANGE)?,
-            NumberForm::Float(form) if parser.integral_decimals => form.to_i64()?,
-            NumberForm::Float(form) => return Err(form.no_integer()),
-            NumberForm::SpecialValue(_) => return Err(SPECIAL_VALUE),
-        };
-        parser.judge(&form)?;
-        Ok(value)
-    }
-}
-
-impl FromNumber for BigInt {}
-
-impl sealed::Read for BigInt {
-    fn read(parser: &NumberParser, text: &[u8]) -> Result<Self, NumberError> {
-        let form = parser.grammar.parse_bytes(text)?;
-        let value = match &form {
-            NumberForm::Integer(form) => form.to_bigint(),
-            NumberForm::BasedInteger(form) => form.to_bigint(),
-            NumberForm::Float(form) if parser.integral_decimals => {
-                form.to_bigint(parser.grammar.max_length)?
-            }
-            NumberForm::Float(form) => return Err(form.no_integer()),
-            NumberForm::SpecialValue(_) => return Err(SPECIAL_VALUE),
-        };
-        parser.judge(&form)?;
-        Ok(value)
-    }
-}
-
-impl FromNumber for BigDecimal {}
-
-impl sealed::Read for BigDecimal {
-    fn read(parser: &NumberParser, text: &[u8]) -> Result<Self, NumberError> {
-        let form = parser.grammar.parse_bytes(text)?;
-        let value = match &form {
-            NumberForm::Integer(form) => form.to_bigint().into(),
-            NumberForm::BasedInteger(form) => form.to_bigint().into(),
-            NumberForm::Float(form) => form.to_decimal()?,
-            NumberForm::SpecialValue(_) => return Err(SPECIAL_VALUE),
-        };
-        parser.judge(&form)?;
-        Ok(value)
-    }
-}
-
-impl FromNumber for f64 {}
-
-impl sealed::Read for f64 {
-    fn read(parser: &NumberParser, text: &[u8]) -> Result<Self, NumberError> {
-        let form = parser.grammar.parse_bytes(text)?;
-        let value = form.to_f64(text);
-        if value.is_infinite() && !matches!(form, NumberForm::SpecialValue(_)) {
-            return Err(RANGE);
-        }
-        parser.judge(&form)?;
-        Ok(value)
-    }
 }
 
 #[derive(Debug, Clone)]

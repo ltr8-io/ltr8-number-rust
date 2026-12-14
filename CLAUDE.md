@@ -5,8 +5,8 @@ and the forms other standards define.
 
 `src/grammar.rs` holds the options of a grammar and its reads, `src/scanner.rs` the rules, a method
 each, and `src/forms.rs` what they read and its values. `src/parser.rs` holds the typed reads, the
-bounds and the step, `src/exact.rs` the judging of an exact value digit by digit, and
-`src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
+bounds and the step, `src/read.rs` the types read to, `src/exact.rs` the judging of an exact value
+digit by digit, and `src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
 
 `README.md` is the account a consumer reads.
 
@@ -49,6 +49,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo build --locked --target thumbv7m-none-eabi    # a target with no standard library
+./scripts/test-lowest.sh    # the tests, on the oldest dependencies that Cargo.toml admits
 ```
 
 CI runs the job on Rust 1.85, the oldest `Cargo.toml` admits, and on the newest released. The
@@ -122,5 +123,10 @@ Each is easy to break silently; the test that holds it is named.
   `src/rounding.rs` the rest (`tests/values.rs`).
 - **A refusal holds nothing of the text**, so it is safe to log.
 - **The errors and their enums are `#[non_exhaustive]`**, so that a new reason breaks no caller.
-- **The options and the reads of a grammar, and `NumberParser::new`, are usable in a constant**
-  where the README says so, which its examples hold.
+- **A grammar's options and `NumberParser::new` work in a constant**, and a grammar's reads do not
+  (`tests/refusals.rs`).
+- **No signature of a read or a conversion names a type of `bigdecimal`**: the caller names it, to
+  `parse::<T>` and `to::<T>`, so that another version's type, or another crate's, can join beside
+  it.
+- **`Cargo.toml` asks for the oldest `bigdecimal` that works.** `scripts/test-lowest.sh` runs the
+  tests on it, with the oldest of what it brings.

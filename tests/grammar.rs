@@ -390,6 +390,7 @@ fn a_form_holds_the_whole_text() {
                     assert_eq!(form.to_f64().is_nan(), text == ".nan");
                     assert_eq!(form.to_f64() < 0.0, text.starts_with('-'));
                 }
+                other => panic!("{other:?}"),
             }
         }
     }

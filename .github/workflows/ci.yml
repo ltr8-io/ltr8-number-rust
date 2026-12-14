@@ -52,3 +52,6 @@ jobs:
 
       - name: Build without the standard library
         run: cargo build --locked --target thumbv7m-none-eabi
+
+      - name: Test on the oldest dependencies
+        run: ./scripts/test-lowest.sh

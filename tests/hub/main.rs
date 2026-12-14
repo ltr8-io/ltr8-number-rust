@@ -51,7 +51,8 @@ fn the_port_answers_every_case() {
     }
     let ran: usize = run.values().sum();
     println!(
-        "{} files, {ran} cases run, {} passed, {skipped} skipped for lone_surrogates, {} faults",
+        "{} files, {ran} cases run, {} passed, {skipped} skipped for lone_surrogates, {} faults; \
+         {unspeakable} of those run give a length below zero, which a usize cannot hold",
         suite.files,
         ran - failures.len(),
         suite.faults.len()
@@ -317,23 +318,27 @@ fn sign(sign: Option<Sign>) -> Option<Value> {
     })
 }
 
+fn integer(read: Result<BigInt, NumberError>) -> String {
+    read.expect("an integer's form is an integer").to_string()
+}
+
 fn number(form: NumberForm<'_>) -> Value {
     match form {
         NumberForm::Integer(form) => object(&[
             ("kind", Some(json!("integer"))),
             ("sign", sign(form.sign())),
             ("digits", Some(json!(form.digits()))),
-            ("value", Some(json!(form.to_bigint().to_string()))),
+            ("value", Some(json!(integer(form.to())))),
         ]),
         NumberForm::BasedInteger(form) => object(&[
             ("kind", Some(json!("based-integer"))),
             ("sign", sign(form.sign())),
             ("radix", Some(json!(form.radix()))),
             ("digits", Some(json!(form.digits()))),
-            ("value", Some(json!(form.to_bigint().to_string()))),
+            ("value", Some(json!(integer(form.to())))),
         ]),
         NumberForm::Float(form) => {
-            let value = form.to_decimal().expect("the suite states its scale");
+            let value = form.to().expect("the suite states its scale");
             let (digits, exponent) = unscaled(&value);
             object(&[
                 ("kind", Some(json!("float"))),
@@ -350,6 +355,7 @@ fn number(form: NumberForm<'_>) -> Value {
             let special = match form.value() {
                 SpecialValue::Nan => "nan",
                 SpecialValue::Infinity => "infinity",
+                other => panic!("{other:?} is no special value of the suite"),
             };
             object(&[
                 ("kind", Some(json!("special-value"))),
@@ -357,6 +363,7 @@ fn number(form: NumberForm<'_>) -> Value {
                 ("special", Some(json!(special))),
             ])
         }
+        other => panic!("{other:?} is no form of the suite"),
     }
 }
 

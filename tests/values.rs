@@ -7,7 +7,8 @@ use std::str::FromStr;
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::BigInt;
 use ltr8_number::{
-    Constraint, FromNumber, NumberError, NumberGrammar, NumberParser, Reason, float_text,
+    Constraint, FromNumber, NumberError, NumberForm, NumberGrammar, NumberParser, Reason,
+    float_text,
 };
 use random::Random;
 
@@ -309,52 +310,66 @@ fn a_decimal_is_its_digits_as_written() {
     }
 }
 
+/// A form is read as a parser with no option reads its text.
 #[test]
-fn a_rational_is_in_lowest_terms() {
-    let grammar = NumberGrammar::JSON;
-    let read = |text: &str| {
-        grammar
-            .parse_rational(text)
-            .expect("a rational")
-            .to_rational()
-    };
-    assert_eq!(read("-6/4"), read("-3/2"));
-    assert_eq!(read("-6/4").to_string(), "-3/2");
-    assert_eq!(read("-0/7"), read("0/3"));
-    assert_eq!(read("0/7").to_string(), "0/1");
-    let mut random = Random(7);
-    for _ in 0..5_000 {
-        let [a, b] = [0, 0].map(|_| random.below(100_000) as i64);
-        let b = b + 1;
-        let value = read(&format!("{a}/{b}"));
-        let (n, d) = (value.numerator(), value.denominator());
-        assert_eq!(n * b, d * a, "{a}/{b}");
-        let (n, d) = (
-            i64::try_from(n).expect("small"),
-            i64::try_from(d).expect("small"),
-        );
-        assert!(
-            d > 0 && (2..=1000.min(d)).all(|k| n % k != 0 || d % k != 0),
-            "{a}/{b}"
+fn a_form_reads_as_its_text_does() {
+    fn same<T: FromNumber + PartialEq + std::fmt::Debug>(text: &str) {
+        let form = wide().parse(text).expect("a form");
+        assert_eq!(
+            form.to::<T>(),
+            NumberParser::new(wide()).parse::<T>(text),
+            "{text}"
         );
     }
-}
-
-#[test]
-fn a_complex_number_is_its_two_parts() {
-    let grammar = wide();
-    let read = |text: &str| grammar.parse_complex(text).map(|form| form.to_complex());
-    let both = read("-1.50-2e3i")
-        .expect("a form")
-        .expect("a complex number");
-    assert_eq!(both.real().as_bigint_and_exponent(), ((-150).into(), 2));
-    assert_eq!(both.imaginary().as_bigint_and_exponent(), ((-2).into(), -3));
-    let one = read("+.5j").expect("a form").expect("a complex number");
-    assert_eq!(one.real().as_bigint_and_exponent(), (0.into(), 0));
-    assert_eq!(one.imaginary().as_bigint_and_exponent(), (5.into(), 1));
-    assert_eq!(
-        said(read("1+1e2147483649i").expect("a form")),
-        refused(Reason::Range, 0)
+    let mut random = Random(7);
+    let drawn: Vec<String> = (0..5_000).map(|_| small_decimal(&mut random).0).collect();
+    let stated = [
+        "0",
+        "-0",
+        "-1_000",
+        "+9223372036854775808",
+        "0xF_F",
+        "-0b101",
+        "0o17",
+        "+.5",
+        "-.5e+1_0",
+        "1_2.3_4E-5",
+        "1E400",
+        "-1e-400",
+        "1e2147483648",
+        "1e2147483649",
+        ".inf",
+        "-.infinity",
+    ];
+    for text in stated.into_iter().chain(drawn.iter().map(String::as_str)) {
+        same::<i64>(text);
+        same::<BigInt>(text);
+        same::<BigDecimal>(text);
+        same::<f64>(text);
+        let form = wide().parse(text).expect("a form");
+        let bits = NumberParser::new(wide())
+            .parse::<f64>(text)
+            .map(f64::to_bits);
+        assert_eq!(form.to::<f64>().map(f64::to_bits), bits, "{text}");
+        let part = match form {
+            NumberForm::Integer(form) => form.to::<BigDecimal>(),
+            NumberForm::BasedInteger(form) => form.to::<BigDecimal>(),
+            NumberForm::Float(form) => form.to::<BigDecimal>(),
+            _ => continue,
+        };
+        let scale = |read: BigDecimal| read.into_bigint_and_scale();
+        assert_eq!(
+            part.map(scale),
+            form.to::<BigDecimal>().map(scale),
+            "{text}"
+        );
+    }
+    assert!(
+        wide()
+            .parse(".nan")
+            .expect("a form")
+            .to::<f64>()
+            .is_ok_and(f64::is_nan)
     );
 }
 

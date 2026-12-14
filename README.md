@@ -59,7 +59,7 @@ const GRAMMAR: NumberGrammar = match NumberGrammar::builder().allow_radix_prefix
 
 let Ok(NumberForm::BasedInteger(form)) = GRAMMAR.parse("0xFF") else { panic!() };
 assert_eq!((form.radix(), form.digits()), (16, "FF"));
-assert_eq!(form.to_bigint(), 255.into());
+assert_eq!(form.to::<i64>(), Ok(255));
 
 // Where the number that opens a text ends.
 assert_eq!(GRAMMAR.scan(&"[12,3]"[1..]), Ok(2));
@@ -76,6 +76,9 @@ assert_eq!(GRAMMAR.scan(&"[12,3]"[1..]), Ok(2));
 Every switch is off until it is set, which is `NumberGrammar::JSON`. Beside `parse`, a grammar reads
 three forms that no `number` is, whatever its switches: `parse_hex_float`, `parse_rational` and
 `parse_complex`. `parse_binary32` gives the nearest `f32`, rounded once from the exact value.
+
+`form.to::<T>()` reads a form to the types that `parse` does, as a parser with no option reads its
+text. A rational and a complex number are read to their parts as written, and to no value.
 
 A `NumberGrammar` may be a constant, and so may a `NumberParser::new`. A parser with bounds is built
 when the program runs, and a `LazyLock` holds one for the whole program.
@@ -97,9 +100,9 @@ A read that refuses gives a `NumberError`, which is one of two:
 | `SpecialValue` | `.nan` or an infinity read to a type that has none |
 | `Range` | a value the type does not hold |
 
-A grammar refuses with the first two only. Each enum may gain a member, so a `match` has an arm for
-the rest. A refusal holds nothing of the text, so it is safe to log. To ask only whether a text is a
-number, `.is_ok()` answers.
+A grammar refuses with the first two only. These enums may gain a member, and so may `NumberForm`,
+so a `match` has an arm for the rest. A refusal holds nothing of the text, so it is safe to log. To
+ask only whether a text is a number, `.is_ok()` answers.
 
 With `allow_integral_decimals`, a decimal whose value is an integer, `1.0` or `1e3`, is read to one.
 Options that make no grammar or no parser, such as a `min` above the `max`, are a `BuildError` when
@@ -145,10 +148,30 @@ A bound or a `multiple_of` has at most 1,024 digits, and a power of ten of -8,19
 ### A large exponent
 
 No read does work in proportion to an exponent, but some of what `bigdecimal` does with the value
-is. `1e200000000` is eleven bytes of text, and to hash its `BigDecimal`, to add to it or to make it
-an integer writes out two hundred million zeros. So does `is_integer` for `1e-200000000`. To compare
-one, to multiply it or to print it does not. Text that is not trusted is held to bounds, or its
-scale is looked at, before the value goes where it is hashed or added.
+is, in time and in memory. `1e-20000000` is eleven bytes of text, and to add 1 to it took two
+seconds. To add, subtract, take a remainder, round, hash, ask `is_integer` or convert to an integer
+may write out every zero. A zero has an exponent too, as `0e-20000000` has.
+
+**Bounds do not prevent it**: that text is within a `min` of 0 and a `max` of 100. A program that
+computes with a `BigDecimal` of text it does not trust checks the scale first, against the greatest
+it has a use for:
+
+```rust
+use ltr8_number::bigdecimal::BigDecimal;
+use ltr8_number::{NumberGrammar, NumberParser};
+
+fn price(text: &str) -> Option<BigDecimal> {
+    let parser = NumberParser::builder(NumberGrammar::JSON).min(0).max(100).build().ok()?;
+    let price: BigDecimal = parser.parse(text).ok()?;
+    // The digits after the point, or below zero for the zeros before it.
+    let scale = price.fractional_digit_count();
+    (-30..=30).contains(&scale).then_some(price)
+}
+
+assert!(price("1.50").is_some());
+assert!(price("1e-20000000").is_none());
+assert!(price("0e-20000000").is_none());
+```
 
 ## Requirements
 
@@ -165,9 +188,10 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo build --locked --target thumbv7m-none-eabi
+./scripts/test-lowest.sh    # the tests, on the oldest dependencies that Cargo.toml admits
 ```
 
-The last builds for a target that has no standard library. `rustup target add thumbv7m-none-eabi`
+The build is for a target that has no standard library. `rustup target add thumbv7m-none-eabi`
 installs it.
 
 ## Issues and contributions

@@ -191,6 +191,16 @@ fn options_that_admit_nothing_make_no_grammar_or_parser() {
     );
 }
 
+#[test]
+fn a_grammar_and_a_plain_parser_are_constants() {
+    const GRAMMAR: NumberGrammar = match NumberGrammar::builder().allow_plus_sign(true).build() {
+        Ok(grammar) => grammar,
+        Err(_) => panic!("no such grammar"),
+    };
+    static PARSER: NumberParser = NumberParser::new(GRAMMAR);
+    assert_eq!(PARSER.parse::<i64>("+1"), Ok(1));
+}
+
 /// `Box<dyn Error + Send + Sync>` is what most programs return.
 #[test]
 fn the_types_cross_threads() {
@@ -207,13 +217,12 @@ fn ask_all(grammar: &NumberGrammar, parsers: &[NumberParser], text: &[u8]) {
     if let Ok(end) = grammar.scan(text) {
         assert!(end <= text.len());
     }
-    if let Ok(form) = grammar.parse_rational(text) {
-        form.to_rational();
+    let _ = grammar.parse_rational(text);
+    let _ = grammar.parse_complex(text);
+    if let Ok(form) = grammar.parse(text) {
+        let _ = (form.to::<i64>(), form.to::<f64>());
+        let _ = (form.to::<BigInt>(), form.to::<BigDecimal>());
     }
-    if let Ok(form) = grammar.parse_complex(text) {
-        let _ = form.to_complex();
-    }
-    let _ = grammar.parse(text);
     let _ = grammar.parse_hex_float(text);
     let _ = grammar.parse_binary32(text);
     for parser in parsers {

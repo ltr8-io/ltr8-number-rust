@@ -1,3 +1,4 @@
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::str::{self, FromStr};
@@ -7,8 +8,8 @@ use bigdecimal::num_bigint::{self, BigInt, BigUint};
 
 use crate::error::{Constraint, Limit, NumberError, Reason};
 use crate::exact::Exact;
+use crate::read::{FromNumber, With};
 use crate::rounding::{self, Binary};
-use crate::values::{Complex, Rational};
 
 /// Further than any exponent that changes an answer, and near enough that no sum of two passes an
 /// `i64`: a text has at most 1,024 digits to set against it.
@@ -29,6 +30,7 @@ pub enum Sign {
 
 /// A number's parts as they are written, borrowed from its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum NumberForm<'t> {
     /// Decimal digits alone, as `1_000`.
     Integer(IntegerForm<'t>),
@@ -71,6 +73,7 @@ pub struct SpecialValueForm {
 
 /// Which special value a form is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SpecialValue {
     /// `.nan`
     Nan,
@@ -89,16 +92,9 @@ pub struct RationalForm<'t> {
 /// A complex number's parts as they are written, borrowed from its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ComplexForm<'t> {
-    pub(crate) real: Option<(Option<Sign>, Magnitude<'t>)>,
+    pub(crate) real: Option<(Option<Sign>, &'t str)>,
     pub(crate) imaginary_sign: Option<Sign>,
-    pub(crate) imaginary: Magnitude<'t>,
-}
-
-/// One part of a complex number, whole and taken apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Magnitude<'t> {
-    pub(crate) text: &'t str,
-    pub(crate) decimal: Decimal<'t>,
+    pub(crate) imaginary: &'t str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -166,6 +162,53 @@ fn nearest<F: FromStr>(text: &[u8]) -> F {
 }
 
 impl NumberForm<'_> {
+    /// Reads this to an `i64`, an `f64`, a `BigInt` or a `BigDecimal`.
+    ///
+    /// It reads what [`NumberParser::new`](crate::NumberParser::new) does, and refuses the same: a
+    /// decimal is no integer, and a special value is an `f64` alone. An integer is always a `BigInt`.
+    ///
+    /// ```
+    /// use ltr8_number::NumberGrammar;
+    /// use ltr8_number::bigdecimal::{BigDecimal, num_bigint::BigInt};
+    ///
+    /// let form = NumberGrammar::JSON.parse("1.50")?;
+    /// assert_eq!(form.to::<f64>()?, 1.5);
+    /// assert_eq!(form.to::<BigDecimal>()?.fractional_digit_count(), 2);
+    /// assert!(form.to::<BigInt>().is_err());
+    /// # Ok::<(), ltr8_number::NumberError>(())
+    /// ```
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+        T::read(self, With::default())
+    }
+
+    /// A text of this form's value, for the platform's parser. Only a decimal's is asked for.
+    pub(crate) fn written(&self) -> String {
+        let (sign, decimal) = match self {
+            Self::Float(form) => (form.sign, form.decimal),
+            Self::Integer(form) => {
+                let integer = Some(form.digits);
+                (
+                    form.sign,
+                    Decimal {
+                        integer,
+                        fraction: None,
+                        exponent: None,
+                    },
+                )
+            }
+            Self::BasedInteger(_) | Self::SpecialValue(_) => return String::new(),
+        };
+        let (exponent_sign, exponent) = decimal.exponent.unwrap_or((None, "0"));
+        let minus = |sign| if is_minus(sign) { "-" } else { "" };
+        format!(
+            "{}{}.{}e{}{exponent}",
+            minus(sign),
+            decimal.integer.unwrap_or("0"),
+            decimal.fraction.unwrap_or("0"),
+            minus(exponent_sign),
+        )
+    }
+
     /// The nearest `f32` to this form, which is the whole of the text.
     pub(crate) fn to_f32(self, text: &[u8]) -> f32 {
         match self {
@@ -196,8 +239,12 @@ impl<'t> IntegerForm<'t> {
         self.digits
     }
 
-    /// The integer this is.
-    pub fn to_bigint(&self) -> BigInt {
+    /// Reads this as [`NumberForm::to`] does.
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+        NumberForm::Integer(*self).to()
+    }
+
+    pub(crate) fn to_bigint(self) -> BigInt {
         signed(self.sign, integer(self.digits, 10))
     }
 
@@ -226,8 +273,12 @@ impl<'t> BasedIntegerForm<'t> {
         self.digits
     }
 
-    /// The integer this is.
-    pub fn to_bigint(&self) -> BigInt {
+    /// Reads this as [`NumberForm::to`] does.
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+        NumberForm::BasedInteger(*self).to()
+    }
+
+    pub(crate) fn to_bigint(self) -> BigInt {
         signed(self.sign, integer(self.digits, self.radix))
     }
 
@@ -283,10 +334,16 @@ impl<'t> FloatForm<'t> {
         self.decimal.exponent.map(|(_, digits)| digits)
     }
 
-    /// The decimal this is, its digits as written: `1.50` has a scale of 2.
+    /// Reads this as [`NumberForm::to`] does. A decimal has its digits as written, so `1.50` has a
+    /// scale of 2.
     ///
-    /// It is refused, as [`Reason::Range`], where its power of ten is below -(2^31 - 1) or above 2^31.
-    pub fn to_decimal(&self) -> Result<BigDecimal, NumberError> {
+    /// A decimal is refused, as [`Reason::Range`], where its power of ten is below -(2^31 - 1) or
+    /// above 2^31.
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+        NumberForm::Float(*self).to()
+    }
+
+    pub(crate) fn to_decimal(self) -> Result<BigDecimal, NumberError> {
         self.decimal.to_decimal(self.sign)
     }
 
@@ -309,7 +366,7 @@ impl<'t> FloatForm<'t> {
             return Err(NumberError::length(Constraint::MaxLength, limit));
         }
         let digits: Vec<u8> = exact.integer().collect();
-        let magnitude = BigUint::parse_bytes(&digits, 10).unwrap_or(BigUint::ZERO);
+        let magnitude = BigUint::parse_bytes(&digits, 10).unwrap_or_default();
         Ok(signed(self.sign, magnitude))
     }
 
@@ -399,28 +456,6 @@ impl<'t> RationalForm<'t> {
     pub fn denominator(&self) -> &'t str {
         self.denominator
     }
-
-    /// The fraction this is, in lowest terms.
-    pub fn to_rational(&self) -> Rational {
-        let numerator = integer(self.numerator, 10);
-        let (numerator, denominator) = lowest(numerator, integer(self.denominator, 10));
-        Rational {
-            numerator: signed(self.sign, numerator),
-            denominator: denominator.into(),
-        }
-    }
-}
-
-/// Divides two integers, the second above zero, by the greatest that divides both.
-fn lowest(numerator: BigUint, denominator: BigUint) -> (BigUint, BigUint) {
-    let zero = BigUint::ZERO;
-    let (mut greatest, mut rest) = (denominator.clone(), &numerator % &denominator);
-    while rest != zero {
-        let next = &greatest % &rest;
-        greatest = rest;
-        rest = next;
-    }
-    (numerator / &greatest, denominator / &greatest)
 }
 
 impl<'t> ComplexForm<'t> {
@@ -431,7 +466,7 @@ impl<'t> ComplexForm<'t> {
 
     /// The real part as written, without its sign, where there is one.
     pub fn real(&self) -> Option<&'t str> {
-        self.real.map(|(_, magnitude)| magnitude.text)
+        self.real.map(|(_, magnitude)| magnitude)
     }
 
     /// The sign before the imaginary part, where one is written.
@@ -441,20 +476,7 @@ impl<'t> ComplexForm<'t> {
 
     /// The imaginary part as written, without its sign or its unit.
     pub fn imaginary(&self) -> &'t str {
-        self.imaginary.text
-    }
-
-    /// The complex number this is. A real part that is not written is zero.
-    ///
-    /// It is refused as [`FloatForm::to_decimal`] is, where either part is past a decimal's range.
-    pub fn to_complex(&self) -> Result<Complex, NumberError> {
-        Ok(Complex {
-            real: match self.real {
-                Some((sign, magnitude)) => magnitude.decimal.to_decimal(sign)?,
-                None => BigDecimal::from(0),
-            },
-            imaginary: self.imaginary.decimal.to_decimal(self.imaginary_sign)?,
-        })
+        self.imaginary
     }
 }
 

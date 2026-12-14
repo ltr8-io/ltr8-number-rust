@@ -23,10 +23,22 @@
 //! # A large exponent
 //!
 //! No read here does work in proportion to an exponent, but some of what `bigdecimal` does with the
-//! value is. `1e200000000` is eleven bytes of text, and to hash its [`BigDecimal`], to add to it or
-//! to make it an integer writes out two hundred million zeros. So does `is_integer` for
-//! `1e-200000000`. To compare one, to multiply it or to print it does not. A program that does the
-//! first with text it does not trust sets bounds, or looks at `as_bigint_and_scale` before it does.
+//! value is, in time and in memory. `1e-20000000` is eleven bytes of text, and to add 1 to it took two
+//! seconds. To add, subtract, take a remainder, round, hash, ask `is_integer` or convert to an integer
+//! may write out every zero. A zero has an exponent too, as `0e-20000000` has.
+//!
+//! **Bounds do not prevent it**: that text is within a `min` of 0 and a `max` of 100. A program that
+//! computes with a [`BigDecimal`] of text it does not trust checks the scale first:
+//!
+//! ```
+//! use ltr8_number::{NumberGrammar, NumberParser, bigdecimal::BigDecimal};
+//!
+//! let parser = NumberParser::new(NumberGrammar::JSON);
+//! let price: BigDecimal = parser.parse("1e-20000000")?;
+//! let usable = (-30..=30).contains(&price.fractional_digit_count());
+//! assert!(!usable);
+//! # Ok::<(), ltr8_number::NumberError>(())
+//! ```
 //!
 //! [`BigDecimal`]: bigdecimal::BigDecimal
 
@@ -42,9 +54,10 @@ mod exact;
 mod forms;
 mod grammar;
 mod parser;
+mod read;
 mod rounding;
 mod scanner;
-mod values;
+mod write;
 
 pub use error::{BuildError, Constraint, Limit, NumberError, Reason};
 pub use forms::{
@@ -52,8 +65,9 @@ pub use forms::{
     SpecialValue, SpecialValueForm,
 };
 pub use grammar::{NumberGrammar, NumberGrammarBuilder};
-pub use parser::{FromNumber, NumberBound, NumberParser, NumberParserBuilder};
-pub use values::{Complex, Rational, float_text};
+pub use parser::{NumberBound, NumberParser, NumberParserBuilder};
+pub use read::FromNumber;
+pub use write::float_text;
 
 /// Runs the examples of the README as tests.
 #[cfg(doctest)]

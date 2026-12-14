@@ -2,8 +2,8 @@ use core::str;
 
 use crate::error::{NumberError, Reason};
 use crate::forms::{
-    BasedIntegerForm, ComplexForm, Decimal, FloatForm, HexFloatForm, IntegerForm, Magnitude,
-    NumberForm, RationalForm, Sign, SpecialValue, SpecialValueForm,
+    BasedIntegerForm, ComplexForm, Decimal, FloatForm, HexFloatForm, IntegerForm, NumberForm,
+    RationalForm, Sign, SpecialValue, SpecialValueForm,
 };
 use crate::grammar::NumberGrammar;
 
@@ -232,13 +232,10 @@ impl<'g, 't> Scanner<'g, 't> {
         Ok(form)
     }
 
-    fn magnitude(&mut self) -> Scanned<Magnitude<'t>> {
+    fn magnitude(&mut self) -> Scanned<&'t str> {
         let start = self.at;
-        let decimal = self.decimal()?;
-        Ok(Magnitude {
-            text: self.since(start),
-            decimal,
-        })
+        self.decimal()?;
+        Ok(self.since(start))
     }
 
     pub(crate) fn hex_float(&mut self) -> Scanned<HexFloatForm<'t>> {

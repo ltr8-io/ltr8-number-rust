@@ -110,6 +110,6 @@ impl<D: DoubleEndedIterator<Item = u8> + Clone> Exact<D> {
             // Ten to this power is taken modulo the step, and never written out.
             rest = rest * BigUint::from(10u8).modpow(&BigUint::from(spare as u64), step) % step;
         }
-        rest == BigUint::ZERO
+        rest == BigUint::default()
     }
 }
