@@ -1,8 +1,8 @@
 //! Reads a number's text in full, against a grammar the caller sets, to its form as written and its
 //! exact value.
 //!
-//! - [`NumberGrammar`] says which texts are numbers, and takes one apart into its form. Its plainest
-//!   setting, [`NumberGrammar::JSON`], is exactly the `number` of RFC 8259.
+//! - [`NumberGrammar`] says which texts are numbers, and takes one apart into its form. Its
+//!   plainest setting, [`NumberGrammar::JSON`], is exactly the `number` of RFC 8259.
 //! - [`NumberParser`] reads a text to a value, an [`i64`], an [`f64`], a
 //!   [`BigInt`](bigdecimal::num_bigint::BigInt) or a [`BigDecimal`](bigdecimal::BigDecimal), and
 //!   holds it to bounds.
@@ -23,12 +23,12 @@
 //! # A large exponent
 //!
 //! No read here does work in proportion to an exponent, but some of what `bigdecimal` does with the
-//! value is, in time and in memory. `1e-20000000` is eleven bytes of text, and to add 1 to it took two
-//! seconds. To add, subtract, take a remainder, round, hash, ask `is_integer` or convert to an integer
-//! may write out every zero. A zero has an exponent too, as `0e-20000000` has.
+//! value is, in time and in memory. `1e-20000000` is eleven bytes of text, and to add 1 to it took
+//! two seconds. To add, subtract, take a remainder, round, hash, ask `is_integer` or convert to an
+//! integer may write out every zero. A zero has an exponent too, as `0e-20000000` has.
 //!
-//! **Bounds do not prevent it**: that text is within a `min` of 0 and a `max` of 100. A program that
-//! computes with a [`BigDecimal`] of text it does not trust checks the scale first:
+//! **Bounds do not prevent it**: that text is within a `min` of 0 and a `max` of 100. A program
+//! that computes with a [`BigDecimal`] of text it does not trust checks the scale first:
 //!
 //! ```
 //! use ltr8_number::{NumberGrammar, NumberParser, bigdecimal::BigDecimal};

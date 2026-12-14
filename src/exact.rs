@@ -93,7 +93,8 @@ impl<D: DoubleEndedIterator<Item = u8> + Clone> Exact<D> {
         if self.is_zero() {
             return true;
         }
-        // Where the step is of the higher power of ten, the zeros that end the value make up for it.
+        // Where the step is of the higher power of ten, the zeros that end the value make up for
+        // it.
         let spare = self.power - step_power;
         let dropped = (-spare).max(0);
         if dropped > self.trailing_zeros() {

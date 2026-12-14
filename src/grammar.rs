@@ -8,8 +8,8 @@ const GREATEST_MAX_LENGTH: usize = 1024;
 /// Which texts are numbers, and how long one may be.
 ///
 /// Every switch is off until it is set, and each only adds texts. A text longer than `max_length`,
-/// 128 UTF-8 bytes unless it is set and 1,024 at most, is refused before any of it is read, as is one
-/// shorter than `min_length`. [`scan`](Self::scan) alone is held to neither.
+/// 128 UTF-8 bytes unless it is set and 1,024 at most, is refused before any of it is read, as is
+/// one shorter than `min_length`. [`scan`](Self::scan) alone is held to neither.
 ///
 /// A grammar may be a constant:
 ///
@@ -95,8 +95,8 @@ impl NumberGrammar {
 
     /// Reads a number or a hexadecimal float to the nearest `f32`.
     ///
-    /// It is rounded once, from the exact value, where a read to an `f64` and then to an `f32` rounds
-    /// twice. A value too large is an infinity and one too small is a zero.
+    /// It is rounded once, from the exact value, where a read to an `f64` and then to an `f32`
+    /// rounds twice. A value too large is an infinity and one too small is a zero.
     pub fn parse_binary32<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<f32, NumberError> {
         let text = text.as_ref();
         self.check_length(text)?;
@@ -113,8 +113,8 @@ impl NumberGrammar {
     /// Finds where the number that opens a text ends, whatever follows it.
     ///
     /// It takes the longest run of bytes that some number begins with, and gives none back: `12,`
-    /// ends at 2, and `1.x` is refused at 2. It is held to no length, builds no value, and takes time
-    /// in line with the number it finds.
+    /// ends at 2, and `1.x` is refused at 2. It is held to no length, builds no value, and takes
+    /// time in line with the number it finds.
     ///
     /// ```
     /// use ltr8_number::NumberGrammar;

@@ -50,8 +50,8 @@ impl Binary {
         value
     }
 
-    /// The bits, but for the sign, of the nearest value of a format, ties to even. It is an infinity
-    /// where the value is too large.
+    /// The bits, but for the sign, of the nearest value of a format, ties to even. It is an
+    /// infinity where the value is too large.
     pub(crate) fn nearest(self, format: &Format) -> u64 {
         if self.significand == 0 {
             return 0;

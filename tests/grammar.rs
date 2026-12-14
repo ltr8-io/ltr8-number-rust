@@ -1,6 +1,7 @@
-//! Holds the scanner to the hub's ABNF, read a second way. Each rule is an expression, and to read a
-//! byte is to take the expression's derivative: what may follow that byte. A prefix that no text of
-//! the rule begins with has a derivative that matches nothing, which is where a refusal's index is.
+//! Holds the scanner to the hub's ABNF, read a second way. Each rule is an expression, and to read
+//! a byte is to take the expression's derivative: what may follow that byte. A prefix that no text
+//! of the rule begins with has a derivative that matches nothing, which is where a refusal's index
+//! is.
 
 mod random;
 
@@ -270,8 +271,8 @@ fn check(switches: Switches, grammar: &NumberGrammar, rule: usize, expression: &
     }
 }
 
-/// Every text to a length over the alphabet, but that one refused at a byte is not made longer: what
-/// follows that byte is never read.
+/// Every text to a length over the alphabet, but that one refused at a byte is not made longer:
+/// what follows that byte is never read.
 #[test]
 fn every_short_text_is_read_as_the_abnf_says() {
     fn longer(

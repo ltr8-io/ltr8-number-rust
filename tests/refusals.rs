@@ -308,8 +308,8 @@ fn no_text_panics() {
     }
 }
 
-/// A text at the upper bound, and one whose exponent is far, take little time. A read that wrote out
-/// the zeros of one of these would take gigabytes.
+/// A text at the upper bound, and one whose exponent is far, take little time. A read that wrote
+/// out the zeros of one of these would take gigabytes.
 #[test]
 fn no_text_runs_long() {
     let nines = |count: usize| "9".repeat(count);

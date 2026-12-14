@@ -4,9 +4,9 @@ use alloc::string::String;
 
 /// Writes an `f64` as a text that a grammar reads back to the same value.
 ///
-/// A finite value is written in the fewest digits that do so, and [`NumberGrammar::JSON`] reads it. NaN
-/// is `.nan`, and the infinities `+.inf` and `-.inf`, which take a grammar that allows a plus sign and
-/// special values.
+/// A finite value is written in the fewest digits that do so, and [`NumberGrammar::JSON`] reads it.
+/// NaN is `.nan`, and the infinities `+.inf` and `-.inf`, which take a grammar that allows a plus
+/// sign and special values.
 ///
 /// [`NumberGrammar::JSON`]: crate::NumberGrammar::JSON
 ///

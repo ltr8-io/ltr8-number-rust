@@ -17,8 +17,8 @@ const BOUND_EXPONENT: i64 = 8192;
 
 /// Reads a text to a value, and holds the value to bounds and a step.
 ///
-/// A bound judges the exact value that the text writes, and not the value read: `0.30000000000000004`
-/// is above a `max` of three tenths, though an `f64` holds the two alike.
+/// A bound judges the exact value that the text writes, and not the value read:
+/// `0.30000000000000004` is above a `max` of three tenths, though an `f64` holds the two alike.
 ///
 /// ```
 /// use ltr8_number::{Constraint, NumberError, NumberGrammar, NumberParser, Reason};
@@ -267,8 +267,8 @@ pub struct NumberParserBuilder {
 impl NumberParserBuilder {
     /// Reads a decimal whose value is an integer, as `1.0` and `1e3`, to an integer type.
     ///
-    /// A `BigInt` so read has at most the grammar's `max_length` digits, those that the exponent adds
-    /// among them.
+    /// A `BigInt` so read has at most the grammar's `max_length` digits, those that the exponent
+    /// adds among them.
     pub const fn allow_integral_decimals(mut self, allow: bool) -> Self {
         self.integral_decimals = allow;
         self

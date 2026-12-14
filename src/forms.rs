@@ -165,7 +165,8 @@ impl NumberForm<'_> {
     /// Reads this to an `i64`, an `f64`, a `BigInt` or a `BigDecimal`.
     ///
     /// It reads what [`NumberParser::new`](crate::NumberParser::new) does, and refuses the same: a
-    /// decimal is no integer, and a special value is an `f64` alone. An integer is always a `BigInt`.
+    /// decimal is no integer, and a special value is an `f64` alone. An integer is always a
+    /// `BigInt`.
     ///
     /// ```
     /// use ltr8_number::NumberGrammar;
@@ -382,8 +383,8 @@ impl<'t> FloatForm<'t> {
         }
     }
 
-    /// The refusal of this where an integer is read: at the point, or at the exponent's letter where
-    /// there is none. Either stands straight after the digits before it.
+    /// The refusal of this where an integer is read: at the point, or at the exponent's letter
+    /// where there is none. Either stands straight after the digits before it.
     pub(crate) fn no_integer(&self) -> NumberError {
         let sign = usize::from(self.sign.is_some());
         let digits = self.decimal.integer.map_or(0, str::len);
