@@ -1,4 +1,4 @@
-//! Asks the library every case of the hub's conformance suite.
+//! Asks the library every case of the hub's conformance suite but those of a lone surrogate.
 
 mod suite;
 
@@ -65,21 +65,21 @@ fn the_port_answers_every_case() {
     );
     // The counts are of the commit that the suite is pinned to, so that none goes unasked unseen.
     let formats = [
-        ("binary32", 557),
-        ("binary64", 658),
+        ("binary32", 685),
+        ("binary64", 786),
         ("binary64-text", 3),
-        ("complex", 195),
-        ("decimal", 611),
-        ("hex-float", 445),
-        ("hex-float32", 425),
-        ("int64", 538),
-        ("integer", 560),
-        ("number", 1442),
-        ("rational", 150),
-        ("scan", 101),
+        ("complex", 327),
+        ("decimal", 739),
+        ("hex-float", 639),
+        ("hex-float32", 619),
+        ("int64", 666),
+        ("integer", 688),
+        ("number", 1558),
+        ("rational", 174),
+        ("scan", 217),
     ];
     assert_eq!(run, BTreeMap::from(formats));
-    assert_eq!((suite.files, ran, skipped), (19, 5685, 7));
+    assert_eq!((suite.files, ran, skipped), (21, 7101, 7));
     assert_eq!(unspeakable, 24, "the cases of a negative length");
 }
 
