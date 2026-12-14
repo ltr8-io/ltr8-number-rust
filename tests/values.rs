@@ -277,6 +277,23 @@ fn a_bound_and_a_step_judge_the_exact_value() {
 }
 
 #[test]
+fn a_based_integer_is_judged_as_the_integer_it_is() {
+    let parser = |least: i32, most: i32, step: i32| {
+        let builder = NumberParser::builder(wide()).min(least).max(most);
+        builder.multiple_of(step).build().expect("a parser")
+    };
+    let read = |parser: &NumberParser, text: &str| said(parser.parse::<i64>(text));
+    assert_eq!(read(&parser(-20, -10, 5), "-0xF"), Ok(-15));
+    assert_eq!(read(&parser(-20, -10, 5), "0xF"), broken(Constraint::Max));
+    assert_eq!(read(&parser(10, 20, 5), "-0b1111"), broken(Constraint::Min));
+    assert_eq!(read(&parser(10, 20, 5), "0o17"), Ok(15));
+    assert_eq!(
+        read(&parser(10, 20, 5), "0x10"),
+        broken(Constraint::MultipleOf)
+    );
+}
+
+#[test]
 fn a_decimal_is_its_digits_as_written() {
     let mut random = Random(6);
     let parser = NumberParser::new(NumberGrammar::JSON);
