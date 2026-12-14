@@ -1,0 +1,140 @@
+use core::error::Error;
+use core::fmt;
+
+/// Why a text is refused as no number of its grammar, or as none its type holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Reason {
+    /// A character that no text of the form continues with.
+    Character,
+    /// The text ends before its form is complete, as `-`, `1.` and `0x` do.
+    End,
+    /// A decimal, read to an integer.
+    Decimal,
+    /// `.nan` or an infinity, read to a type that has none.
+    SpecialValue,
+    /// A value the type cannot hold.
+    Range,
+}
+
+/// The option that a text or its value breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Constraint {
+    /// The text is shorter than `min_length`.
+    MinLength,
+    /// The text is longer than `max_length`, or its exact value written out is.
+    MaxLength,
+    /// The value is below `min`.
+    Min,
+    /// The value is not above `exclusive_min`.
+    ExclusiveMin,
+    /// The value is above `max`.
+    Max,
+    /// The value is not below `exclusive_max`.
+    ExclusiveMax,
+    /// The value is no multiple of `multiple_of`.
+    MultipleOf,
+}
+
+/// What a `min_length` or a `max_length` counted, and what it was set to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Limit {
+    /// The UTF-8 bytes of the text.
+    Bytes(usize),
+    /// The digits of an exact value written out, those that an exponent adds among them.
+    Digits(usize),
+}
+
+/// A text refused.
+///
+/// It holds nothing of the text, so it is safe to log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NumberError {
+    /// The text is no number of the grammar, or none the type holds.
+    #[non_exhaustive]
+    Syntax {
+        /// What is wrong.
+        reason: Reason,
+        /// Where, in bytes from the start of the text.
+        index: usize,
+    },
+    /// The text is of a length that the grammar refuses, or its value is one the parser refuses.
+    #[non_exhaustive]
+    Constraint {
+        /// The option that refuses it.
+        constraint: Constraint,
+        /// The length allowed, where the option is one of length.
+        limit: Option<Limit>,
+    },
+}
+
+impl NumberError {
+    pub(crate) const fn syntax(reason: Reason, index: usize) -> Self {
+        Self::Syntax { reason, index }
+    }
+
+    pub(crate) const fn length(constraint: Constraint, limit: Limit) -> Self {
+        Self::Constraint {
+            constraint,
+            limit: Some(limit),
+        }
+    }
+
+    pub(crate) const fn value(constraint: Constraint) -> Self {
+        Self::Constraint {
+            constraint,
+            limit: None,
+        }
+    }
+}
+
+impl fmt::Display for NumberError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax { reason, index } => match reason {
+                Reason::Character => write!(f, "the text has a wrong character at byte {index}"),
+                Reason::End => write!(f, "the text ends at byte {index}, before its number does"),
+                Reason::Decimal => write!(f, "the text is of no integer, from byte {index}"),
+                Reason::SpecialValue => f.write_str("the text is of a value the type has none for"),
+                Reason::Range => f.write_str("the value is past the range of the type"),
+            },
+            Self::Constraint { constraint, limit } => {
+                f.write_str(match limit {
+                    Some(Limit::Bytes(_)) => "the text is ",
+                    Some(Limit::Digits(_)) | None => "the value is ",
+                })?;
+                f.write_str(match constraint {
+                    Constraint::MinLength => "shorter than min_length",
+                    Constraint::MaxLength => "longer than max_length",
+                    Constraint::Min => "below min",
+                    Constraint::ExclusiveMin => "not above exclusive_min",
+                    Constraint::Max => "above max",
+                    Constraint::ExclusiveMax => "not below exclusive_max",
+                    Constraint::MultipleOf => "no multiple of multiple_of",
+                })?;
+                match limit {
+                    Some(Limit::Bytes(n)) => write!(f, ", {n} UTF-8 bytes"),
+                    Some(Limit::Digits(n)) => write!(f, ", {n} digits written out"),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+}
+
+impl Error for NumberError {}
+
+/// Options that make no grammar or no parser. Its message says why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildError(pub(crate) &'static str);
+
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl Error for BuildError {}

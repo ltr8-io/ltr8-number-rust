@@ -32,7 +32,7 @@ jobs:
           rustup toolchain install ${{ matrix.rust }} --profile minimal
           --component clippy,rustfmt --target thumbv7m-none-eabi
 
-      # tests/hub.rs asks the library every case of the suite, and fails where it finds none.
+      # tests/hub asks the library every case of the suite, and fails where it finds none.
       - name: Fetch the hub's conformance suite
         run: ./scripts/fetch-references.sh
 
@@ -52,3 +52,6 @@ jobs:
 
       - name: Build without the standard library
         run: cargo build --locked --target thumbv7m-none-eabi
+
+      - name: Test on the oldest dependencies
+        run: ./scripts/test-lowest.sh

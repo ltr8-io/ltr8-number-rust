@@ -1,7 +1,57 @@
 //! Reads a number's text in full, against a grammar the caller sets, to its form as written and its
 //! exact value.
+//!
+//! - [`NumberGrammar`] says which texts are numbers, and takes one apart into its form. Its
+//!   plainest setting, [`NumberGrammar::JSON`], is exactly the `number` of RFC 8259.
+//! - [`NumberParser`] reads a text to a value, an [`i64`], an [`f64`], a
+//!   [`BigInt`](bigdecimal::num_bigint::BigInt) or a [`BigDecimal`](bigdecimal::BigDecimal), and
+//!   holds it to bounds.
+//! - [`NumberError`] says why a text is refused, and where.
+//!
+//! ```
+//! use ltr8_number::{NumberGrammar, NumberParser, bigdecimal::BigDecimal};
+//!
+//! let grammar = NumberGrammar::builder().allow_separators(true).build()?;
+//! let parser = NumberParser::builder(grammar).min(0).build()?;
+//! let count: i64 = parser.parse("1_000")?;
+//! let price = parser.parse::<BigDecimal>("1.50")?;
+//! assert_eq!(count, 1000);
+//! assert_eq!(price.as_bigint_and_scale().1, 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An exact value is held to the length of a text: a `BigInt` or a `BigDecimal` read from a decimal
+//! has at most the grammar's `max_length` digits written out, 128 unless it is set. So a text of a
+//! few bytes, as `1e-20000000`, is not read to a value that is slow to add or to hash.
 
 #![no_std]
 
+extern crate alloc;
+
 /// The crate whose `BigDecimal` and `BigInt` this one answers with, at the version it uses.
 pub use bigdecimal;
+
+mod error;
+mod exact;
+mod forms;
+mod grammar;
+mod parser;
+mod read;
+mod rounding;
+mod scanner;
+mod write;
+
+pub use error::{BuildError, Constraint, Limit, NumberError, Reason};
+pub use forms::{
+    BasedIntegerForm, ComplexForm, FloatForm, IntegerForm, NumberForm, RationalForm, Sign,
+    SpecialValue, SpecialValueForm,
+};
+pub use grammar::{NumberGrammar, NumberGrammarBuilder};
+pub use parser::{NumberBound, NumberParser, NumberParserBuilder};
+pub use read::FromNumber;
+pub use write::float_text;
+
+/// Runs the examples of the README as tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

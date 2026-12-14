@@ -3,6 +3,11 @@
 A Rust library that reads a number's text in full and gives its exact value: RFC 8259's `number`,
 and the forms other standards define.
 
+`src/grammar.rs` holds the options of a grammar and its reads, `src/scanner.rs` the rules, a method
+each, and `src/forms.rs` what they read and its values. `src/parser.rs` holds the typed reads, the
+bounds and the step, `src/read.rs` the types read to, `src/exact.rs` the judging of an exact value
+digit by digit, and `src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
+
 `README.md` is the account a consumer reads.
 
 This repository is the Rust port of the ltr8-number project, one library in several languages,
@@ -44,6 +49,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo build --locked --target thumbv7m-none-eabi    # a target with no standard library
+./scripts/test-lowest.sh    # the tests, on the oldest dependencies that Cargo.toml admits
 ```
 
 CI runs the job on Rust 1.85, the oldest `Cargo.toml` admits, and on the newest released. The
@@ -74,8 +80,8 @@ Before a pull request, run these and report the results:
 5. **Each invariant below still names the test that holds it.**
 6. **A change to the surface** is a change to the hub's `docs/surface.md` too.
 
-A commit ends with `Refs ltr8-io/ltr8-number#N`, where the hub has an issue, then the co-author line.
-CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`.
+A commit ends with `Refs ltr8-io/ltr8-number#N`, where the hub has an issue, then the co-author
+line. CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`.
 
 ## Releasing
 
@@ -93,3 +99,39 @@ permanent. The steps are not written yet.
 - A behaviour is pinned by a test that asserts results exactly.
 - No literal control, BOM, NEL, LS or PS character in source or tests: an escape.
 - Prose wraps at 100 columns, tables and URLs apart.
+
+## Invariants
+
+Each is easy to break silently; the test that holds it is named.
+
+- **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
+  port declares it lacks: no text of Rust's holds one (`tests/hub`). The counts are asserted, so a
+  change of the pin changes them. 22 cases give a length below zero, which no `usize` holds, and the
+  reader takes that for the refusal.
+- **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
+  there.** Where it stops is then a refusal's index. `tests/grammar.rs` reads the ABNF a second way
+  and asks both of every short text.
+- **A text of a length the grammar does not admit is refused before any of it is read**, by every
+  read but `scan` (`tests/refusals.rs`, which holds the figures `README.md` states).
+- **No read does work in proportion to an exponent.** A value is compared and its step judged on
+  its digits and its power of ten, in `src/exact.rs`, and not by `BigDecimal`, some of whose
+  operations write out the zeros (`no_text_runs_long`).
+- **An exact value has at most the grammar's `max_length` digits written out**, so that what
+  `bigdecimal` does with it is quick too. The digits are counted before the value is made, and a
+  form holds the limit of the grammar that read it
+  (`a_decimal_is_held_to_the_digits_it_is_written_out_in`, `no_value_is_slow_to_compute_with`). A
+  zero is read with no exponent above zero, since `bigdecimal` writes out the zeros of a zero.
+- **No text panics** (`no_text_panics`). Each `expect` in `src/` says what makes it so.
+- **A bound and a step judge the exact value of the text**, never the `f64` it rounds to, so the
+  four reads agree (`tests/values.rs`).
+- **A read rounds once**, to an `f64` or an `f32`. The platform's parser rounds a decimal, and
+  `src/rounding.rs` the rest (`tests/values.rs`).
+- **A refusal holds nothing of the text**, so it is safe to log.
+- **The errors and their enums are `#[non_exhaustive]`**, so that a new reason breaks no caller.
+- **A grammar's options and `NumberParser::new` work in a constant**, and a grammar's reads do not
+  (`tests/refusals.rs`).
+- **No signature of a read or a conversion names a type of `bigdecimal`**: the caller names it, to
+  `parse::<T>` and `to::<T>`, so that another version's type, or another crate's, can join beside
+  it.
+- **`Cargo.toml` asks for the oldest `bigdecimal` that works.** `scripts/test-lowest.sh` runs the
+  tests on it, with the oldest of what it brings.
