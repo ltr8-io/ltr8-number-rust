@@ -39,9 +39,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`parse` reads to an `i64`, an `f64`, a `BigInt` or a `BigDecimal`. Nothing is lost silently: a read
-refuses what its type does not hold, and only an `f64` is rounded. A bound and a step judge the
-exact value the text writes, never the `f64` it rounds to.
+`parse` reads to an `i64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`. An integer and a
+`BigDecimal` are exact, and a text that the type does not hold is refused. A bound and a step judge
+the exact value the text writes, never the float it rounds to.
 
 A text is anything that gives its bytes, borrowed: a `str`, a `String`, a slice of either, or bytes
 that may not be UTF-8. A part of a larger text is a slice of it, `&document[4..12]`, and nothing is
@@ -74,14 +74,54 @@ assert_eq!(GRAMMAR.scan(&"[12,3]"[1..]), Ok(2));
 | `allow_special_values` | `.nan`, `.inf`, `.infinity` and the last two signed |
 
 Every switch is off until it is set, which is `NumberGrammar::JSON`. Beside `parse`, a grammar reads
-three forms that no `number` is, whatever its switches: `parse_hex_float`, `parse_rational` and
-`parse_complex`. `parse_binary32` gives the nearest `f32`, rounded once from the exact value.
+two forms that no `number` is, whatever its switches: `parse_rational` and `parse_complex`. They are
+read to their parts as written, and to no value.
 
 `form.to::<T>()` reads a form to the types that `parse` does, as a parser with no option reads its
-text. A rational and a complex number are read to their parts as written, and to no value.
+text.
 
 A `NumberGrammar` may be a constant, and so may a `NumberParser::new`. A parser with bounds is built
 when the program runs, and a `LazyLock` holds one for the whole program.
+
+### A float
+
+An `f64` and an `f32` are the nearest to the exact value of the text, ties to even, each rounded
+once. The nearest may be an infinity: `1e999` is one to an `f64`, and `1e40` to an `f32`. It may be
+a zero, as of `1e-999`. With `refuse_overflow`, a finite text that rounds to an infinity is refused.
+That option changes no zero, and no text that says `.inf`.
+
+```rust
+use ltr8_number::{NumberGrammar, NumberParser};
+
+let plain = NumberParser::new(NumberGrammar::JSON);
+assert_eq!(plain.parse::<f64>("1e999"), Ok(f64::INFINITY));
+
+let finite = NumberParser::builder(NumberGrammar::JSON).refuse_overflow(true).build().unwrap();
+assert!(finite.parse::<f64>("1e999").is_err());
+assert_eq!(finite.parse::<f64>("1e40"), Ok(1e40));
+assert!(finite.parse::<f32>("1e40").is_err());
+
+// A hexadecimal float is no number, and has reads of its own.
+assert_eq!(finite.parse_hex_float("0x1.8p3"), Ok(12.0));
+assert!(finite.parse::<f64>("0x1.8p3").is_err());
+```
+
+`parse_hex_float` reads a hexadecimal float to an `f64`, and `parse_hex_float32` to an `f32`. The
+bounds, the step and `refuse_overflow` hold for both as they do for `parse`.
+
+A `max` does not take the place of `refuse_overflow`. It judges the exact value, so one past the
+greatest float still admits an infinity: `1e350` is within a `max` of `1e400`, and is an infinity to
+an `f64`. It holds one side alone too: under a `max` of 10, `-1e999` is an infinity.
+
+The library reads to a binary64 and to a binary32, and to no other format of IEEE 754. A binary128
+and a binary256, `float128` and `float256`, are not supported. That is a decision on what the
+library is for. Both are rare in data interchange, and call for handling of the caller's own. None
+of the languages that the library is written in, or is next to be, has a stable built-in type for
+either: Java, TypeScript, Rust, Go and Python.
+
+In place of them, the form of a number holds its text whole, whatever its exponent. Its exact
+decimal does not cover the range: it has at most 1,024 digits written out, where a binary128 goes to
+about 1.19e4932.
 
 ## What it refuses
 
@@ -98,7 +138,7 @@ A read that refuses gives a `NumberError`, which is one of two:
 | `End` | the text ends before its form is complete: `-`, `1.`, `0x` |
 | `Decimal` | a decimal read to an integer |
 | `SpecialValue` | `.nan` or an infinity read to a type that has none |
-| `Range` | a value the type does not hold |
+| `Range` | a value an `i64` does not hold, or with `refuse_overflow` one that rounds to an infinity |
 
 A grammar refuses with the first two only. These enums may gain a member, and so may `NumberForm`,
 so a `match` has an arm for the rest. A refusal holds nothing of the text, so it is safe to log. To

@@ -2,15 +2,15 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::hash::{Hash, Hasher};
-use core::str::{self, FromStr};
+use core::str;
 
 use bigdecimal::BigDecimal;
 use bigdecimal::num_bigint::{self, BigInt, BigUint};
 
 use crate::error::{Constraint, Limit, NumberError, Reason};
-use crate::exact::Exact;
+use crate::exact::{Exact, ExactBinary};
 use crate::read::{FromNumber, With};
-use crate::rounding::{self, Binary};
+use crate::rounding::{self, Binary, Float};
 
 /// Further than any exponent that changes an answer, and near enough that no sum of two passes an
 /// `i64`: a text has at most 1,024 digits to set against it.
@@ -163,7 +163,7 @@ fn exponent(written: Option<(Option<Sign>, &str)>) -> i64 {
 
 /// The nearest value of a platform's type to a decimal, which its parser rounds once from the exact
 /// value. The grammar has read the text, so all its parser meets is a number it knows.
-fn nearest<F: FromStr>(text: &[u8]) -> F {
+fn nearest<F: Float>(text: &[u8]) -> F {
     let parsed = if text.contains(&b'_') {
         let text: String = text
             .iter()
@@ -178,11 +178,12 @@ fn nearest<F: FromStr>(text: &[u8]) -> F {
 }
 
 impl NumberForm<'_> {
-    /// Reads this to an `i64`, an `f64`, a `BigInt` or a `BigDecimal`.
+    /// Reads this to an `i64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`.
     ///
     /// It reads what [`NumberParser::new`](crate::NumberParser::new) of the same grammar does, and
     /// refuses the same. A decimal is no integer, and is a `BigDecimal` where it has at most the
-    /// grammar's `max_length` digits written out. A special value is an `f64` alone.
+    /// grammar's `max_length` digits written out. A special value is an `f64` or an `f32` alone.
+    /// Every other form is the nearest one, which is an infinity past the greatest.
     ///
     /// ```
     /// use ltr8_number::NumberGrammar;
@@ -226,21 +227,16 @@ impl NumberForm<'_> {
         )
     }
 
-    /// The nearest `f32` to this form, which is the whole of the text.
-    pub(crate) fn to_f32(self, text: &[u8]) -> f32 {
-        match self {
-            Self::Integer(_) | Self::Float(_) => nearest(text),
-            Self::BasedInteger(form) => rounding::to_f32(is_minus(form.sign), form.to_binary()),
-            Self::SpecialValue(form) => form.to_f64() as f32,
-        }
-    }
-
-    /// The nearest `f64` to this form, which is the whole of the text.
-    pub(crate) fn to_f64(self, text: &[u8]) -> f64 {
-        match self {
-            Self::Integer(_) | Self::Float(_) => nearest(text),
-            Self::BasedInteger(form) => rounding::to_f64(is_minus(form.sign), form.to_binary()),
-            Self::SpecialValue(form) => form.to_f64(),
+    /// The nearest value of a type to this form, which is the whole of the text where that is at
+    /// hand.
+    pub(crate) fn to_float<F: Float>(self, text: Option<&[u8]>) -> F {
+        match (self, text) {
+            (Self::Integer(_) | Self::Float(_), Some(text)) => nearest(text),
+            (Self::Integer(_) | Self::Float(_), None) => nearest(self.written().as_bytes()),
+            (Self::BasedInteger(form), _) => {
+                rounding::nearest(is_minus(form.sign), form.to_binary())
+            }
+            (Self::SpecialValue(form), _) => F::of_special(form.to_f64()),
         }
     }
 }
@@ -501,19 +497,29 @@ impl<'t> ComplexForm<'t> {
 }
 
 impl HexFloatForm<'_> {
-    pub(crate) fn to_f32(&self) -> f32 {
-        rounding::to_f32(is_minus(self.sign), self.to_binary())
+    pub(crate) fn to_float<F: Float>(&self) -> F {
+        let mut binary = Binary::of_digits(self.digits(), 16);
+        binary.exponent += self.power();
+        rounding::nearest(is_minus(self.sign), binary)
     }
 
-    pub(crate) fn to_f64(&self) -> f64 {
-        rounding::to_f64(is_minus(self.sign), self.to_binary())
+    pub(crate) fn exact(&self) -> ExactBinary {
+        let digits: Vec<u8> = self.digits().collect();
+        ExactBinary {
+            negative: is_minus(self.sign),
+            significand: BigUint::parse_bytes(&digits, 16).expect("a rule reads one digit or more"),
+            power: self.power(),
+        }
     }
 
-    fn to_binary(&self) -> Binary {
-        let fraction = without_separators(self.fraction);
-        let digits = without_separators(self.integer).chain(fraction.clone());
-        let mut binary = Binary::of_digits(digits, 16);
-        binary.exponent += exponent(Some(self.exponent)) - 4 * fraction.count() as i64;
-        binary
+    /// The digits of the integer and of the fraction together.
+    fn digits(&self) -> impl Iterator<Item = u8> {
+        without_separators(self.integer).chain(without_separators(self.fraction))
+    }
+
+    /// The power of two beside those digits.
+    fn power(&self) -> i64 {
+        let fraction = without_separators(self.fraction).count();
+        exponent(Some(self.exponent)) - 4 * fraction as i64
     }
 }

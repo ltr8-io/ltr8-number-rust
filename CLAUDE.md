@@ -5,8 +5,8 @@ and the forms other standards define.
 
 `src/grammar.rs` holds the options of a grammar and its reads, `src/scanner.rs` the rules, a method
 each, and `src/forms.rs` what they read and its values. `src/parser.rs` holds the typed reads, the
-bounds and the step, `src/read.rs` the types read to, `src/exact.rs` the judging of an exact value
-digit by digit, and `src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
+bounds and the step, `src/read.rs` the types read to, `src/exact.rs` the judging of an exact value,
+and `src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
 
 `README.md` is the account a consumer reads.
 
@@ -25,9 +25,9 @@ Five rules are the project's:
 
 - **No port is the reference.** Where two ports differ is settled by the standard that defines
   the form, and never by what another port answers. What the hub does not answer is asked there.
-- **The value's type is the language's, where it has one**, `i64` and `f64`. Rust has none for an
-  integer of any size or for an exact decimal, so those are `bigdecimal`'s `BigDecimal` and the
-  `BigInt` it uses. The library reads the text itself, and uses another's parser only to make a
+- **The value's type is the language's, where it has one**, `i64`, `f64` and `f32`. Rust has none
+  for an integer of any size or for an exact decimal, so those are `bigdecimal`'s `BigDecimal` and
+  the `BigInt` it uses. The library reads the text itself, and uses another's parser only to make a
   value of text it has already judged.
 - **A read refuses with a typed error** that carries a stable reason and an index, or the option
   broken. They are the contract between ports; the message is this port's own. No read panics.
@@ -106,8 +106,9 @@ Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
   port declares it lacks: no text of Rust's holds one (`tests/hub`). The counts are asserted, so a
-  change of the pin changes them. 22 cases give a length below zero, which no `usize` holds, and the
-  reader takes that for the refusal.
+  change of the pin changes them. 24 cases give a length below zero, which no `usize` holds, and the
+  reader takes that for the refusal. An option that the reader does not know, or that the case's
+  format does not take, fails the case (`a_case_of_an_option_not_known_fails`).
 - **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
   there.** Where it stops is then a refusal's index. `tests/grammar.rs` reads the ABNF a second way
   and asks both of every short text.
@@ -122,10 +123,20 @@ Each is easy to break silently; the test that holds it is named.
   (`a_decimal_is_held_to_the_digits_it_is_written_out_in`, `no_value_is_slow_to_compute_with`). A
   zero is read with no exponent above zero, since `bigdecimal` writes out the zeros of a zero.
 - **No text panics** (`no_text_panics`). Each `expect` in `src/` says what makes it so.
-- **A bound and a step judge the exact value of the text**, never the `f64` it rounds to, so the
-  four reads agree (`tests/values.rs`).
+- **A bound and a step judge the exact value of the text**, never the float it rounds to, so every
+  read agrees (`a_bound_and_a_step_judge_the_exact_value`,
+  `a_hexadecimal_float_is_judged_by_its_exact_value`).
+- **A hexadecimal float is judged in powers of two**, and its own is written out only where it is
+  near the size of a bound (`a_hexadecimal_float_is_judged_however_far_its_exponent`).
 - **A read rounds once**, to an `f64` or an `f32`. The platform's parser rounds a decimal, and
   `src/rounding.rs` the rest (`tests/values.rs`).
+- **A float read answers the nearest, which may be an infinity**, and only `refuse_overflow` refuses
+  that. A form has no option, so it answers the infinity
+  (`an_overflow_is_an_infinity_until_it_is_refused`).
+- **A hexadecimal float is no number**: `parse` refuses it to every type, and `parse_hex_float` and
+  `parse_hex_float32` alone read it (`tests/grammar.rs`).
+- **`float128` and `float256` are not supported**, which is the project's decision. The README says
+  so in the hub README's words.
 - **A refusal holds nothing of the text**, so it is safe to log.
 - **The errors and their enums are `#[non_exhaustive]`**, so that a new reason breaks no caller.
 - **A grammar's options and `NumberParser::new` work in a constant**, and a grammar's reads do not

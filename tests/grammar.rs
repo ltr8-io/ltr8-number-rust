@@ -7,7 +7,7 @@ mod random;
 
 use std::rc::Rc;
 
-use ltr8_number::{NumberError, NumberForm, NumberGrammar, Reason};
+use ltr8_number::{NumberError, NumberForm, NumberGrammar, NumberParser, Reason};
 use random::Random;
 
 #[derive(Clone, Debug)]
@@ -190,14 +190,12 @@ impl Switches {
             .then(exponent)
     }
 
-    fn rules(self) -> [Rule; 5] {
-        let binary32 = self.number().or(self.hex_float());
+    fn rules(self) -> [Rule; 4] {
         [
             self.number(),
             self.rational(),
             self.complex(),
             self.hex_float(),
-            binary32,
         ]
     }
 }
@@ -219,13 +217,27 @@ fn answer<T>(read: Result<T, NumberError>) -> Answer {
 }
 
 fn read(grammar: &NumberGrammar, rule: usize, text: &[u8]) -> Answer {
-    match rule {
-        0 => answer(grammar.parse(text)),
-        1 => answer(grammar.parse_rational(text)),
-        2 => answer(grammar.parse_complex(text)),
-        3 => answer(grammar.parse_hex_float(text)),
-        _ => answer(grammar.parse_binary32(text)),
-    }
+    let parser = NumberParser::new(*grammar);
+    let reads = match rule {
+        0 => vec![
+            answer(grammar.parse(text)),
+            // No text is refused for its value, so these refuse what the grammar does.
+            answer(parser.parse::<f64>(text)),
+            answer(parser.parse::<f32>(text)),
+        ],
+        1 => vec![answer(grammar.parse_rational(text))],
+        2 => vec![answer(grammar.parse_complex(text))],
+        _ => vec![
+            answer(parser.parse_hex_float(text)),
+            answer(parser.parse_hex_float32(text)),
+        ],
+    };
+    assert!(
+        reads.iter().all(|read| *read == reads[0]),
+        "{reads:?} for {}",
+        text.escape_ascii()
+    );
+    reads[0]
 }
 
 /// What the rule says of a text, and what it says of the number that opens one.

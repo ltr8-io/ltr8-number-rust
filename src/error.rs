@@ -13,7 +13,8 @@ pub enum Reason {
     Decimal,
     /// `.nan` or an infinity, read to a type that has none.
     SpecialValue,
-    /// A value the type cannot hold.
+    /// A value the type cannot hold, or one that rounds to an infinity where
+    /// [`refuse_overflow`](crate::NumberParserBuilder::refuse_overflow) is set.
     Range,
 }
 

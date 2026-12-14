@@ -3,6 +3,7 @@ use bigdecimal::num_bigint::BigInt;
 
 use crate::error::{NumberError, Reason};
 use crate::forms::NumberForm;
+use crate::rounding::Float;
 
 /// What a form is read with, beside the form.
 #[derive(Default)]
@@ -11,20 +12,22 @@ pub struct With<'t> {
     pub(crate) text: Option<&'t [u8]>,
     /// Whether a decimal whose value is an integer reads as one.
     pub(crate) integral_decimals: bool,
+    /// Whether a finite text that rounds to an infinity is refused.
+    pub(crate) refuse_overflow: bool,
 }
 
 pub trait Read: Sized {
     fn read(form: &NumberForm<'_>, with: With<'_>) -> Result<Self, NumberError>;
 }
 
-/// A type that a number is read to: `i64`, `f64`, `BigInt` and `BigDecimal`.
+/// A type that a number is read to: `i64`, `f64`, `f32`, `BigInt` and `BigDecimal`.
 ///
 /// [`NumberParser::parse`](crate::NumberParser::parse) reads a text to one, and
 /// [`NumberForm::to`] a form. It cannot be implemented elsewhere.
 #[diagnostic::on_unimplemented(
     message = "a number is not read to `{Self}`",
-    note = "it is read to `i64`, `f64`, and the `BigInt` and `BigDecimal` of `ltr8_number::bigdecimal`",
-    note = "for an `f32`, `NumberGrammar::parse_binary32` rounds once from the exact value"
+    note = "it is read to `i64`, `f64`, `f32`, `BigInt` and `BigDecimal`",
+    note = "the last two are those of `ltr8_number::bigdecimal`"
 )]
 pub trait FromNumber: Read {}
 
@@ -76,13 +79,31 @@ impl FromNumber for f64 {}
 
 impl Read for f64 {
     fn read(form: &NumberForm<'_>, with: With<'_>) -> Result<Self, NumberError> {
-        let value = match with.text {
-            Some(text) => form.to_f64(text),
-            None => form.to_f64(form.written().as_bytes()),
-        };
-        if value.is_infinite() && !matches!(form, NumberForm::SpecialValue(_)) {
-            return Err(RANGE);
-        }
+        read_float(form, with)
+    }
+}
+
+impl FromNumber for f32 {}
+
+impl Read for f32 {
+    fn read(form: &NumberForm<'_>, with: With<'_>) -> Result<Self, NumberError> {
+        read_float(form, with)
+    }
+}
+
+fn read_float<F: Float>(form: &NumberForm<'_>, with: With<'_>) -> Result<F, NumberError> {
+    let value = form.to_float(with.text);
+    match form {
+        NumberForm::SpecialValue(_) => Ok(value),
+        _ => check_overflow(value, with.refuse_overflow),
+    }
+}
+
+/// Refuses an infinity that a finite text rounds to, where the option says to.
+pub(crate) fn check_overflow<F: Float>(value: F, refuse: bool) -> Result<F, NumberError> {
+    if refuse && value.is_infinite() {
+        Err(RANGE)
+    } else {
         Ok(value)
     }
 }
