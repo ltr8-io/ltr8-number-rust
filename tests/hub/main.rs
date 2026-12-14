@@ -35,12 +35,16 @@ fn the_port_answers_every_case() {
     let suite = suite::read(&suite::directory("ltr8-number", "LTR8_HUB_NUMBER"));
     let mut failures = Vec::new();
     let mut skipped = 0;
+    let mut octets = 0;
     let mut unspeakable = 0;
     let mut run: BTreeMap<&str, usize> = BTreeMap::new();
     for case in &suite.cases {
         if matches!(case.asked, Asked::LoneSurrogates) {
             skipped += 1;
             continue;
+        }
+        if matches!(case.asked, Asked::Octets(_)) {
+            octets += 1;
         }
         *run.entry(&case.format).or_default() += 1;
         match judge(case) {
@@ -65,21 +69,25 @@ fn the_port_answers_every_case() {
     );
     // The counts are of the commit that the suite is pinned to, so that none goes unasked unseen.
     let formats = [
-        ("binary32", 685),
-        ("binary64", 786),
+        ("binary32", 741),
+        ("binary64", 858),
         ("binary64-text", 3),
-        ("complex", 327),
-        ("decimal", 739),
-        ("hex-float", 639),
-        ("hex-float32", 619),
-        ("int64", 666),
-        ("integer", 688),
-        ("number", 1558),
-        ("rational", 174),
-        ("scan", 217),
+        ("complex", 387),
+        ("decimal", 795),
+        ("hex-float", 699),
+        ("hex-float32", 679),
+        ("int64", 726),
+        ("integer", 758),
+        ("number", 1656),
+        ("rational", 232),
+        ("scan", 292),
     ];
     assert_eq!(run, BTreeMap::from(formats));
-    assert_eq!((suite.files, ran, skipped), (21, 7101, 7));
+    assert_eq!((suite.files, ran, skipped), (22, 7826, 7));
+    assert_eq!(
+        octets, 725,
+        "the cases of octets are run, and none is skipped"
+    );
     assert_eq!(unspeakable, 24, "the cases of a negative length");
 }
 
@@ -129,35 +137,38 @@ fn judge(case: &Case) -> Result<Asking, String> {
         (Made::Unspeakable, Answer::Options) => return Ok(Asking::Unspeakable),
         _ => return Err("the options are refused".into()),
     };
-    let Asked::Text(text) = &case.asked else {
-        return Err("asks nothing".into());
+    let (octets, units): (&[u8], Option<&str>) = match &case.asked {
+        Asked::Text(text) => (text.as_bytes(), Some(text)),
+        Asked::Octets(octets) => (octets, None),
+        _ => return Err("asks nothing".into()),
     };
     let expected = match &case.answer {
         Answer::Accepted(value) => Said::Accepted(value.clone()),
-        // The suite counts characters, and the library counts the bytes of their UTF-8.
         Answer::Reason(reason, index) => {
-            if *index > text.chars().count() {
-                return Err(format!(
-                    "states the index {index}, past the end of its text"
-                ));
-            }
-            let before = text.chars().take(*index).map(char::len_utf8).sum();
-            Said::Reason(reason_named(reason)?, before)
+            Said::Reason(reason_named(reason)?, byte_index(units, octets, *index)?)
         }
         Answer::Constraint(constraint) => Said::Constraint(constraint_named(constraint)?),
         Answer::Options | Answer::Written(_) => return Err("states no answer to a read".into()),
     };
     // A slice of a larger text is read as if it were all there is.
-    let larger = format!("9{text}9");
-    let slice = &larger[1..=text.len()];
+    let mut larger = vec![b'9'];
+    larger.extend(octets);
+    larger.push(b'9');
+    let slice = &larger[1..=octets.len()];
     let mut said = vec![
-        ("text", ask(case, &grammar, &parser, text)?),
-        ("bytes", ask(case, &grammar, &parser, text.as_bytes())?),
-        ("slice", ask(case, &grammar, &parser, slice)?),
+        ("bytes", ask(case, &grammar, &parser, octets)?),
+        ("slice of bytes", ask(case, &grammar, &parser, slice)?),
     ];
+    if let Some(text) = units {
+        let larger = format!("9{text}9");
+        let slice = &larger[1..=text.len()];
+        said.push(("text", ask(case, &grammar, &parser, text)?));
+        said.push(("slice of text", ask(case, &grammar, &parser, slice)?));
+    }
     if case.options.is_empty() {
         let plain = NumberParser::new(NumberGrammar::JSON);
-        said.push(("constant", ask(case, &NumberGrammar::JSON, &plain, text)?));
+        let answer = ask(case, &NumberGrammar::JSON, &plain, octets)?;
+        said.push(("constant", answer));
     }
     for (entry, said) in said {
         if said != expected {
@@ -165,6 +176,25 @@ fn judge(case: &Case) -> Result<Asking, String> {
         }
     }
     Ok(Asking::Asked)
+}
+
+/// The suite counts code points, and the library counts the bytes of a text's UTF-8, which are the
+/// octets of a case that states some.
+fn byte_index(text: Option<&str>, octets: &[u8], index: usize) -> Result<usize, String> {
+    match text {
+        Some(text) => {
+            if index > text.chars().count() {
+                return Err(format!(
+                    "states the index {index}, past the end of its text"
+                ));
+            }
+            Ok(text.chars().take(index).map(char::len_utf8).sum())
+        }
+        None if index > octets.len() => Err(format!(
+            "states the index {index}, past the end of its octets"
+        )),
+        None => Ok(index),
+    }
 }
 
 fn judge_write(case: &Case, bits: &Value) -> Result<Asking, String> {

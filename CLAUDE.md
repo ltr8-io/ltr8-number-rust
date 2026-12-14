@@ -105,8 +105,9 @@ permanent. The steps are not written yet.
 Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
-  port declares it lacks: no text of Rust's holds one (`tests/hub`). The counts are asserted, so a
-  change of the pin changes them. 24 cases give a length below zero, which no `usize` holds, and the
+  port declares it lacks: no text of Rust's holds one (`tests/hub`). The 725 of `octets` run too,
+  as a slice of bytes and as one of a larger slice. The counts are asserted, so a change of the pin
+  changes them. 24 cases give a length below zero, which no `usize` holds, and the
   reader takes that for the refusal. An option that the reader does not know, or that the case's
   format does not take, fails the case (`a_case_of_an_option_not_known_fails`).
 - **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
