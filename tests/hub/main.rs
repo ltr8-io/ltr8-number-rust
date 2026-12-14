@@ -1,0 +1,378 @@
+//! Asks the library every case of the hub's conformance suite.
+
+mod suite;
+
+use std::collections::BTreeMap;
+use std::str::FromStr;
+
+use ltr8_number::bigdecimal::BigDecimal;
+use ltr8_number::bigdecimal::num_bigint::BigInt;
+use ltr8_number::{
+    BuildError, ComplexForm, Constraint, FromNumber, NumberError, NumberForm, NumberGrammar,
+    NumberParser, RationalForm, Reason, Sign, SpecialValue, float_text,
+};
+use serde_json::{Map, Value, json};
+use suite::{Answer, Asked, Case};
+
+/// What a read answers, in the suite's terms.
+#[derive(Debug, PartialEq)]
+enum Said {
+    Accepted(Value),
+    Reason(&'static str, usize),
+    Constraint(&'static str),
+}
+
+/// How a case's options come out.
+enum Made {
+    Both(NumberGrammar, NumberParser),
+    Refused,
+    /// An option that its Rust type holds no value for, so that no program can ask it.
+    Unspeakable,
+}
+
+#[test]
+fn the_port_answers_every_case() {
+    let suite = suite::read(&suite::directory("ltr8-number", "LTR8_HUB_NUMBER"));
+    let mut failures = Vec::new();
+    let mut skipped = 0;
+    let mut unspeakable = 0;
+    let mut run: BTreeMap<&str, usize> = BTreeMap::new();
+    for case in &suite.cases {
+        if matches!(case.asked, Asked::LoneSurrogates) {
+            skipped += 1;
+            continue;
+        }
+        *run.entry(&case.format).or_default() += 1;
+        match judge(case) {
+            Ok(Asking::Asked) => {}
+            Ok(Asking::Unspeakable) => unspeakable += 1,
+            Err(what) => failures.push(format!("{}: {what}", case.id)),
+        }
+    }
+    let ran: usize = run.values().sum();
+    println!(
+        "{} files, {ran} cases run, {} passed, {skipped} skipped for lone_surrogates, {} faults",
+        suite.files,
+        ran - failures.len(),
+        suite.faults.len()
+    );
+    assert!(suite.faults.is_empty(), "{:#?}", suite.faults);
+    assert!(
+        failures.is_empty(),
+        "{} failed: {failures:#?}",
+        failures.len()
+    );
+    // The counts are of the commit that the suite is pinned to, so that none goes unasked unseen.
+    let formats = [
+        ("binary32", 194),
+        ("binary64", 449),
+        ("binary64-text", 3),
+        ("complex", 195),
+        ("decimal", 443),
+        ("hex-float", 166),
+        ("int64", 502),
+        ("integer", 524),
+        ("number", 1439),
+        ("rational", 150),
+        ("scan", 101),
+    ];
+    assert_eq!(run, BTreeMap::from(formats));
+    assert_eq!((suite.files, ran, skipped), (17, 4166, 7));
+    assert_eq!(unspeakable, 22, "the cases of a negative length");
+}
+
+enum Asking {
+    Asked,
+    Unspeakable,
+}
+
+fn judge(case: &Case) -> Result<Asking, String> {
+    if let Asked::Value(value) = &case.asked {
+        return judge_write(case, value);
+    }
+    let (grammar, parser) = match (make(&case.options)?, &case.answer) {
+        (Made::Both(..), Answer::Options) => return Err("the options are not refused".into()),
+        (Made::Both(grammar, parser), _) => (grammar, parser),
+        (Made::Refused, Answer::Options) => return Ok(Asking::Asked),
+        (Made::Unspeakable, Answer::Options) => return Ok(Asking::Unspeakable),
+        _ => return Err("the options are refused".into()),
+    };
+    let Asked::Text(text) = &case.asked else {
+        return Err("asks nothing".into());
+    };
+    let expected = match &case.answer {
+        Answer::Accepted(value) => Said::Accepted(value.clone()),
+        // The suite counts characters, and the library counts the bytes of their UTF-8.
+        Answer::Reason(reason, index) => {
+            if *index > text.chars().count() {
+                return Err(format!(
+                    "states the index {index}, past the end of its text"
+                ));
+            }
+            let before = text.chars().take(*index).map(char::len_utf8).sum();
+            Said::Reason(reason_named(reason)?, before)
+        }
+        Answer::Constraint(constraint) => Said::Constraint(constraint_named(constraint)?),
+        Answer::Options | Answer::Written(_) => return Err("states no answer to a read".into()),
+    };
+    // A slice of a larger text is read as if it were all there is.
+    let larger = format!("9{text}9");
+    let slice = &larger[1..=text.len()];
+    let mut said = vec![
+        ("text", ask(case, &grammar, &parser, text)?),
+        ("bytes", ask(case, &grammar, &parser, text.as_bytes())?),
+        ("slice", ask(case, &grammar, &parser, slice)?),
+    ];
+    if case.options.is_empty() {
+        let plain = NumberParser::new(NumberGrammar::JSON);
+        said.push(("constant", ask(case, &NumberGrammar::JSON, &plain, text)?));
+    }
+    for (entry, said) in said {
+        if said != expected {
+            return Err(format!("{entry}: expected {expected:?}, answered {said:?}"));
+        }
+    }
+    Ok(Asking::Asked)
+}
+
+fn judge_write(case: &Case, bits: &Value) -> Result<Asking, String> {
+    let (Answer::Written(written), "binary64-text") = (&case.answer, case.format.as_str()) else {
+        return Err("is no write that this port has".into());
+    };
+    let bits = u64::from_str_radix(bits.as_str().ok_or("no bits")?, 16).map_err(|_| "no bits")?;
+    let text = float_text(f64::from_bits(bits));
+    if text != *written {
+        return Err(format!("expected {written}, wrote {text}"));
+    }
+    Ok(Asking::Asked)
+}
+
+fn make(options: &Map<String, Value>) -> Result<Made, String> {
+    let mut grammar = NumberGrammar::builder();
+    for (name, value) in options {
+        let on = value.as_bool().ok_or(format!("{name} is no boolean"));
+        let length = value.as_i64().ok_or(format!("{name} is no integer"));
+        grammar = match name.as_str() {
+            "allow_plus_sign" => grammar.allow_plus_sign(on?),
+            "allow_leading_point" => grammar.allow_leading_point(on?),
+            "allow_separators" => grammar.allow_separators(on?),
+            "allow_radix_prefixes" => grammar.allow_radix_prefixes(on?),
+            "allow_special_values" => grammar.allow_special_values(on?),
+            "min_length" | "max_length" => match usize::try_from(length?) {
+                Ok(bytes) if name == "min_length" => grammar.min_length(bytes),
+                Ok(bytes) => grammar.max_length(bytes),
+                Err(_) => return Ok(Made::Unspeakable),
+            },
+            _ => grammar,
+        };
+    }
+    let Ok(grammar) = grammar.build() else {
+        return Ok(Made::Refused);
+    };
+    let mut parser = NumberParser::builder(grammar);
+    for (name, value) in options {
+        let bound = || {
+            let text = value.as_str().ok_or(format!("{name} is no string"))?;
+            BigDecimal::from_str(text).map_err(|_| format!("{name} is no number"))
+        };
+        parser = match name.as_str() {
+            "allow_integral_decimals" => {
+                parser.allow_integral_decimals(value.as_bool().ok_or("is no boolean")?)
+            }
+            "min" => parser.min(bound()?),
+            "exclusive_min" => parser.exclusive_min(bound()?),
+            "max" => parser.max(bound()?),
+            "exclusive_max" => parser.exclusive_max(bound()?),
+            "multiple_of" => parser.multiple_of(bound()?),
+            "allow_plus_sign"
+            | "allow_leading_point"
+            | "allow_separators"
+            | "allow_radix_prefixes"
+            | "allow_special_values"
+            | "min_length"
+            | "max_length" => parser,
+            _ => {
+                return Err(format!(
+                    "has the option {name}, which this reader does not know"
+                ));
+            }
+        };
+    }
+    let built: Result<NumberParser, BuildError> = parser.build();
+    Ok(built.map_or(Made::Refused, |parser| Made::Both(grammar, parser)))
+}
+
+fn ask<T: AsRef<[u8]> + ?Sized>(
+    case: &Case,
+    grammar: &NumberGrammar,
+    parser: &NumberParser,
+    text: &T,
+) -> Result<Said, String> {
+    Ok(match case.format.as_str() {
+        "number" => said(grammar.parse(text), number),
+        "scan" => said(grammar.scan(text), |end| json!({ "end": end })),
+        "rational" => said(grammar.parse_rational(text), rational),
+        "complex" => said(grammar.parse_complex(text), complex),
+        "hex-float" => said(grammar.parse_hex_float(text), bits),
+        "binary32" => said(grammar.parse_binary32(text), |value| {
+            json!(format!("{:08x}", value.to_bits()))
+        }),
+        "int64" => read::<i64>(parser, text, |value| json!(value.to_string())),
+        "integer" => read::<BigInt>(parser, text, |value| json!(value.to_string())),
+        "binary64" => read::<f64>(parser, text, bits),
+        "decimal" => read::<BigDecimal>(parser, text, |value| {
+            let (unscaled, exponent) = unscaled(&value);
+            json!({ "unscaled": unscaled, "exponent": exponent.to_string() })
+        }),
+        format => {
+            return Err(format!(
+                "is of the format {format}, which this reader does not know"
+            ));
+        }
+    })
+}
+
+fn read<V: FromNumber>(
+    parser: &NumberParser,
+    text: &(impl AsRef<[u8]> + ?Sized),
+    write: impl FnOnce(V) -> Value,
+) -> Said {
+    said(parser.parse::<V>(text), write)
+}
+
+fn said<V>(answer: Result<V, NumberError>, write: impl FnOnce(V) -> Value) -> Said {
+    match answer {
+        Ok(value) => Said::Accepted(write(value)),
+        Err(NumberError::Syntax { reason, index, .. }) => Said::Reason(
+            match reason {
+                Reason::Character => "CHARACTER",
+                Reason::End => "END",
+                Reason::Decimal => "DECIMAL",
+                Reason::SpecialValue => "SPECIAL_VALUE",
+                Reason::Range => "RANGE",
+                other => panic!("{other:?} is no reason of the suite"),
+            },
+            index,
+        ),
+        Err(NumberError::Constraint { constraint, .. }) => Said::Constraint(match constraint {
+            Constraint::MinLength => "min_length",
+            Constraint::MaxLength => "max_length",
+            Constraint::Min => "min",
+            Constraint::ExclusiveMin => "exclusive_min",
+            Constraint::Max => "max",
+            Constraint::ExclusiveMax => "exclusive_max",
+            Constraint::MultipleOf => "multiple_of",
+            other => panic!("{other:?} is no option of the suite"),
+        }),
+        Err(other) => panic!("{other:?} is no refusal of the suite"),
+    }
+}
+
+fn reason_named(name: &str) -> Result<&'static str, String> {
+    let known = ["CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "RANGE"];
+    let found = known.into_iter().find(|known| *known == name);
+    found.ok_or(format!(
+        "has the reason {name}, which this reader does not know"
+    ))
+}
+
+fn constraint_named(name: &str) -> Result<&'static str, String> {
+    let known = [
+        "min_length",
+        "max_length",
+        "min",
+        "exclusive_min",
+        "max",
+        "exclusive_max",
+        "multiple_of",
+    ];
+    let found = known.into_iter().find(|known| *known == name);
+    found.ok_or(format!(
+        "has the constraint {name}, which this reader does not know"
+    ))
+}
+
+fn bits(value: f64) -> Value {
+    json!(format!("{:016x}", value.to_bits()))
+}
+
+/// A decimal's digits, and the power of ten beside them.
+fn unscaled(value: &BigDecimal) -> (String, i64) {
+    let (digits, scale) = value.as_bigint_and_scale();
+    (digits.to_string(), -scale)
+}
+
+/// An object of the members that are there.
+fn object(members: &[(&str, Option<Value>)]) -> Value {
+    let present = members
+        .iter()
+        .filter_map(|(name, value)| Some((name.to_string(), value.clone()?)));
+    Value::Object(present.collect())
+}
+
+fn sign(sign: Option<Sign>) -> Option<Value> {
+    sign.map(|sign| match sign {
+        Sign::Plus => json!("+"),
+        Sign::Minus => json!("-"),
+    })
+}
+
+fn number(form: NumberForm<'_>) -> Value {
+    match form {
+        NumberForm::Integer(form) => object(&[
+            ("kind", Some(json!("integer"))),
+            ("sign", sign(form.sign())),
+            ("digits", Some(json!(form.digits()))),
+            ("value", Some(json!(form.to_bigint().to_string()))),
+        ]),
+        NumberForm::BasedInteger(form) => object(&[
+            ("kind", Some(json!("based-integer"))),
+            ("sign", sign(form.sign())),
+            ("radix", Some(json!(form.radix()))),
+            ("digits", Some(json!(form.digits()))),
+            ("value", Some(json!(form.to_bigint().to_string()))),
+        ]),
+        NumberForm::Float(form) => {
+            let value = form.to_decimal().expect("the suite states its scale");
+            let (digits, exponent) = unscaled(&value);
+            object(&[
+                ("kind", Some(json!("float"))),
+                ("sign", sign(form.sign())),
+                ("integer", form.integer().map(Value::from)),
+                ("fraction", form.fraction().map(Value::from)),
+                ("exponent_sign", sign(form.exponent_sign())),
+                ("exponent", form.exponent().map(Value::from)),
+                ("unscaled", Some(json!(digits))),
+                ("scale", Some(json!(-exponent))),
+            ])
+        }
+        NumberForm::SpecialValue(form) => {
+            let special = match form.value() {
+                SpecialValue::Nan => "nan",
+                SpecialValue::Infinity => "infinity",
+            };
+            object(&[
+                ("kind", Some(json!("special-value"))),
+                ("sign", sign(form.sign())),
+                ("special", Some(json!(special))),
+            ])
+        }
+    }
+}
+
+fn rational(form: RationalForm<'_>) -> Value {
+    object(&[
+        ("sign", sign(form.sign())),
+        ("numerator", Some(json!(form.numerator()))),
+        ("denominator", Some(json!(form.denominator()))),
+    ])
+}
+
+fn complex(form: ComplexForm<'_>) -> Value {
+    object(&[
+        ("real_sign", sign(form.real_sign())),
+        ("real", form.real().map(Value::from)),
+        ("imaginary_sign", sign(form.imaginary_sign())),
+        ("imaginary", Some(json!(form.imaginary()))),
+    ])
+}
