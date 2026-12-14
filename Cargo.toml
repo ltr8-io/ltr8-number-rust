@@ -1,0 +1,21 @@
+[package]
+name = "ltr8-number"
+# No version is agreed, and nothing is published. The owner sets both.
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.85"
+description = "Reads a number's text in full to its form and its exact value: RFC 8259 and wider forms"
+license = "Apache-2.0"
+repository = "https://github.com/ltr8-io/ltr8-number-rust"
+readme = "README.md"
+keywords = ["number", "decimal", "json", "parser"]
+categories = ["parser-implementations", "no-std"]
+include = ["/src/", "/CHANGELOG.md", "/LICENSE", "/NOTICE", "/README.md"]
+
+[dependencies]
+bigdecimal = { version = "0.4", default-features = false }
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
