@@ -2,7 +2,8 @@
 #
 # Fetches the hub's conformance suite into the gitignored .references/ directory: the conformance/
 # directory of ltr8-number, the repository the ports of this library share, and the differences its
-# docs/differences.md lists, which the suite is read by. tests/hub asks this library every case.
+# docs/differences.md lists, which the suite is read by. tests/hub asks this library every
+# case but those of a lone surrogate, which it skips.
 #
 # It is pinned to a commit by its full SHA, never a branch or a tag: the cases this library is held
 # to change with a deliberate commit here and with nothing else.
@@ -15,7 +16,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF_DIR="$REPO_ROOT/.references"
 
 HUB_REPO="https://github.com/ltr8-io/ltr8-number"
-HUB_PIN="11526423b24ce2e265e320ad7caec9f26dd2717a"
+HUB_PIN="da7383ef37b83fb8fe25fcdf4997abf7866633fc"
 
 if [ "${1:-}" = "--force" ]; then
   echo "==> --force: removing $REF_DIR"

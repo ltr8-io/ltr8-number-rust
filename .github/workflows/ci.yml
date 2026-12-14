@@ -32,7 +32,8 @@ jobs:
           rustup toolchain install ${{ matrix.rust }} --profile minimal
           --component clippy,rustfmt --target thumbv7m-none-eabi
 
-      # tests/hub asks the library every case of the suite, and fails where it finds none.
+      # tests/hub asks the library every case of the suite but those of a lone surrogate, and fails
+      # where it finds none.
       - name: Fetch the hub's conformance suite
         run: ./scripts/fetch-references.sh
 
