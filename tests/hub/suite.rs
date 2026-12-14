@@ -20,6 +20,8 @@ pub struct Case {
 pub enum Asked {
     /// A text, whose UTF-8 is read.
     Text(String),
+    /// A text given as its octets, which are no UTF-8.
+    Octets(Vec<u8>),
     /// A text that holds a lone surrogate, which no text of Rust's does.
     LoneSurrogates,
     /// A value to write.
@@ -149,14 +151,21 @@ fn read_case(family: &str, case: Value) -> Result<Case, String> {
     }
     let format = string(take(&mut case, "format")?)?;
     let options = case.remove("options").map_or(Ok(Map::new()), object)?;
-    let asked = match (case.remove("input"), case.remove("value")) {
-        (Some(text), None) => match text {
+    let asked = match (
+        case.remove("input"),
+        case.remove("octets"),
+        case.remove("value"),
+    ) {
+        (Some(text), None, None) => match text {
             Value::String(text) => Asked::Text(text),
             points if is_lone(&points) => Asked::LoneSurrogates,
             _ => return Err(format!("{id}: `input` is no text")),
         },
-        (None, Some(value)) => Asked::Value(value),
-        (None, None) => Asked::Options,
+        (None, Some(octets), None) => {
+            Asked::Octets(base16(&string(octets)?).map_err(|fault| format!("{id}: {fault}"))?)
+        }
+        (None, None, Some(value)) => Asked::Value(value),
+        (None, None, None) => Asked::Options,
         _ => return Err(format!("{id} asks two things")),
     };
     let answers = (
@@ -174,7 +183,7 @@ fn read_case(family: &str, case: Value) -> Result<Case, String> {
             }
             answer
         }
-        ((None, Some(value), None), Asked::Text(_) | Asked::LoneSurrogates) => {
+        ((None, Some(value), None), Asked::Text(_) | Asked::Octets(_) | Asked::LoneSurrogates) => {
             Answer::Accepted(value)
         }
         ((None, None, Some(text)), Asked::Value(_)) => Answer::Written(string(text)?),
@@ -205,6 +214,25 @@ fn read_refusal(refused: Value) -> Result<Answer, String> {
     };
     nothing_left(&refused)?;
     Ok(answer)
+}
+
+/// The octets that lower-case base16 states, two digits each.
+fn base16(text: &str) -> Result<Vec<u8>, String> {
+    let digit = |byte: u8| match byte {
+        b'0'..=b'9' => Ok(byte - b'0'),
+        b'a'..=b'f' => Ok(byte - b'a' + 10),
+        _ => Err(format!(
+            "`octets` holds {} and is no lower-case base16",
+            byte as char
+        )),
+    };
+    if text.len() % 2 != 0 {
+        return Err("`octets` has an odd number of digits".into());
+    }
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| Ok((digit(pair[0])? << 4) | digit(pair[1])?))
+        .collect()
 }
 
 fn is_name(name: &str) -> bool {
