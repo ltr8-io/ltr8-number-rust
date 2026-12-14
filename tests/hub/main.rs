@@ -65,12 +65,13 @@ fn the_port_answers_every_case() {
     );
     // The counts are of the commit that the suite is pinned to, so that none goes unasked unseen.
     let formats = [
-        ("binary32", 197),
-        ("binary64", 488),
+        ("binary32", 557),
+        ("binary64", 658),
         ("binary64-text", 3),
         ("complex", 195),
         ("decimal", 611),
-        ("hex-float", 166),
+        ("hex-float", 445),
+        ("hex-float32", 425),
         ("int64", 538),
         ("integer", 560),
         ("number", 1442),
@@ -78,8 +79,37 @@ fn the_port_answers_every_case() {
         ("scan", 101),
     ];
     assert_eq!(run, BTreeMap::from(formats));
-    assert_eq!((suite.files, ran, skipped), (17, 4451, 7));
-    assert_eq!(unspeakable, 22, "the cases of a negative length");
+    assert_eq!((suite.files, ran, skipped), (19, 5685, 7));
+    assert_eq!(unspeakable, 24, "the cases of a negative length");
+}
+
+/// An option the reader passed over would leave a case that passes for another reason, as this one
+/// does on its `max_length`.
+#[test]
+fn a_case_of_an_option_not_known_fails() {
+    let judged = |format: &str, options: Value| {
+        judge(&Case {
+            id: "a-case".into(),
+            format: format.into(),
+            options: options.as_object().expect("an object").clone(),
+            asked: Asked::Options,
+            answer: Answer::Options,
+        })
+        .map(|_| ())
+    };
+    assert_eq!(judged("int64", json!({ "max_length": 0 })), Ok(()));
+    for (format, options) in [
+        ("int64", json!({ "max_length": 0, "allow_commas": true })),
+        ("int64", json!({ "max_length": 0, "refuse_overflow": true })),
+        (
+            "decimal",
+            json!({ "max_length": -1, "allow_integral_decimals": true }),
+        ),
+        ("number", json!({ "max_length": 0, "min": "1" })),
+    ] {
+        let refusal = judged(format, options).expect_err("a fault");
+        assert!(refusal.contains("does not know"), "{refusal}");
+    }
 }
 
 enum Asking {
@@ -88,6 +118,7 @@ enum Asking {
 }
 
 fn judge(case: &Case) -> Result<Asking, String> {
+    check_options(case)?;
     if let Asked::Value(value) = &case.asked {
         return judge_write(case, value);
     }
@@ -148,6 +179,40 @@ fn judge_write(case: &Case, bits: &Value) -> Result<Asking, String> {
     Ok(Asking::Asked)
 }
 
+/// Refuses a case of an option that this reader does not know, or that the case's format does not
+/// take. One passed over would leave the case asking something else than it says.
+fn check_options(case: &Case) -> Result<(), String> {
+    let format = case.format.as_str();
+    let integer = matches!(format, "int64" | "integer");
+    let float = matches!(
+        format,
+        "binary64" | "binary32" | "hex-float" | "hex-float32"
+    );
+    for name in case.options.keys() {
+        let known = match name.as_str() {
+            "allow_plus_sign"
+            | "allow_leading_point"
+            | "allow_separators"
+            | "allow_radix_prefixes"
+            | "allow_special_values"
+            | "min_length"
+            | "max_length" => true,
+            "min" | "exclusive_min" | "max" | "exclusive_max" | "multiple_of" => {
+                integer || float || format == "decimal"
+            }
+            "allow_integral_decimals" => integer,
+            "refuse_overflow" => float,
+            _ => false,
+        };
+        if !known {
+            return Err(format!(
+                "has the option {name}, which this reader does not know for {format}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn make(options: &Map<String, Value>) -> Result<Made, String> {
     let mut grammar = NumberGrammar::builder();
     for (name, value) in options {
@@ -180,6 +245,7 @@ fn make(options: &Map<String, Value>) -> Result<Made, String> {
             "allow_integral_decimals" => {
                 parser.allow_integral_decimals(value.as_bool().ok_or("is no boolean")?)
             }
+            "refuse_overflow" => parser.refuse_overflow(value.as_bool().ok_or("is no boolean")?),
             "min" => parser.min(bound()?),
             "exclusive_min" => parser.exclusive_min(bound()?),
             "max" => parser.max(bound()?),
@@ -214,10 +280,9 @@ fn ask<T: AsRef<[u8]> + ?Sized>(
         "scan" => said(grammar.scan(text), |end| json!({ "end": end })),
         "rational" => said(grammar.parse_rational(text), rational),
         "complex" => said(grammar.parse_complex(text), complex),
-        "hex-float" => said(grammar.parse_hex_float(text), bits),
-        "binary32" => said(grammar.parse_binary32(text), |value| {
-            json!(format!("{:08x}", value.to_bits()))
-        }),
+        "hex-float" => said(parser.parse_hex_float(text), bits),
+        "hex-float32" => said(parser.parse_hex_float32(text), bits32),
+        "binary32" => read::<f32>(parser, text, bits32),
         "int64" => read::<i64>(parser, text, |value| json!(value.to_string())),
         "integer" => read::<BigInt>(parser, text, |value| json!(value.to_string())),
         "binary64" => read::<f64>(parser, text, bits),
@@ -295,6 +360,10 @@ fn constraint_named(name: &str) -> Result<&'static str, String> {
 
 fn bits(value: f64) -> Value {
     json!(format!("{:016x}", value.to_bits()))
+}
+
+fn bits32(value: f32) -> Value {
+    json!(format!("{:08x}", value.to_bits()))
 }
 
 /// A decimal's digits, and the power of ten beside them.

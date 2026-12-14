@@ -6,14 +6,11 @@ use bigdecimal::BigDecimal;
 use bigdecimal::num_bigint::{BigInt, BigUint, Sign as BigSign};
 
 use crate::error::{BuildError, Constraint, NumberError};
-use crate::exact::Exact;
+use crate::exact::{BOUND_DIGITS, BOUND_EXPONENT, Exact, ExactBinary};
 use crate::forms::{BasedIntegerForm, NumberForm, SpecialValue, SpecialValueForm};
 use crate::grammar::NumberGrammar;
-use crate::read::{FromNumber, With};
-
-/// The digits that a bound or a step may have, and the power of ten beside them either way.
-const BOUND_DIGITS: usize = 1024;
-const BOUND_EXPONENT: i64 = 8192;
+use crate::read::{self, FromNumber, With};
+use crate::rounding::Float;
 
 /// Reads a text to a value, and holds the value to bounds and a step.
 ///
@@ -41,6 +38,7 @@ const BOUND_EXPONENT: i64 = 8192;
 pub struct NumberParser {
     grammar: NumberGrammar,
     integral_decimals: bool,
+    refuse_overflow: bool,
     lower: Option<Bound>,
     upper: Option<Bound>,
     step: Option<Step>,
@@ -52,6 +50,7 @@ impl NumberParser {
         Self {
             grammar,
             integral_decimals: false,
+            refuse_overflow: false,
             lower: None,
             upper: None,
             step: None,
@@ -63,6 +62,7 @@ impl NumberParser {
         NumberParserBuilder {
             grammar,
             integral_decimals: false,
+            refuse_overflow: false,
             min: None,
             exclusive_min: None,
             max: None,
@@ -71,10 +71,12 @@ impl NumberParser {
         }
     }
 
-    /// Reads a text to an `i64`, an `f64`, a `BigInt` or a `BigDecimal`.
+    /// Reads a text to an `i64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`.
     ///
-    /// Only an `f64` is rounded, once and to the nearest. What a type cannot hold is refused, so a
-    /// decimal is refused by an integer, and a value that rounds to an infinity by an `f64`.
+    /// What an integer or a `BigDecimal` cannot hold is refused. An `f64` and an `f32` are the
+    /// nearest to the exact value, ties to even, rounded once. The nearest is an infinity for a
+    /// text too large, as `1e999`, and a zero for one too small.
+    /// [`refuse_overflow`](NumberParserBuilder::refuse_overflow) refuses the first.
     ///
     /// A `BigDecimal` is refused where its value, written out with no exponent, has more digits
     /// than the grammar's `max_length`: `1e-127` has 128. `0e9` is read as 0.
@@ -87,49 +89,69 @@ impl NumberParser {
         let with = With {
             text: Some(text),
             integral_decimals: self.integral_decimals,
+            refuse_overflow: self.refuse_overflow,
         };
         let value = T::read(&form, with)?;
-        self.judge(&form)?;
-        Ok(value)
-    }
-
-    /// Holds a form to the bounds and the step, once its type has taken it.
-    fn judge(&self, form: &NumberForm<'_>) -> Result<(), NumberError> {
-        if self.lower.is_none() && self.upper.is_none() && self.step.is_none() {
-            return Ok(());
-        }
-        let broken = match form {
+        self.judge(|| match &form {
             NumberForm::Integer(form) => self.broken(&form.exact()),
             NumberForm::Float(form) => self.broken(&form.exact()),
             NumberForm::BasedInteger(form) => self.broken(&based(form)),
             NumberForm::SpecialValue(form) => self.broken_by_special(form),
-        };
-        match broken {
+        })?;
+        Ok(value)
+    }
+
+    /// Reads a hexadecimal float, as `0x1.8p3`, to the nearest `f64`.
+    ///
+    /// It is no number, so [`parse`](Self::parse) refuses one. It is rounded as `parse` rounds, and
+    /// held to the same options.
+    pub fn parse_hex_float(&self, text: &(impl AsRef<[u8]> + ?Sized)) -> Result<f64, NumberError> {
+        self.hex_float(text.as_ref())
+    }
+
+    /// Reads a hexadecimal float to the nearest `f32`, rounded once from the exact value.
+    ///
+    /// See [`parse_hex_float`](Self::parse_hex_float).
+    pub fn parse_hex_float32(
+        &self,
+        text: &(impl AsRef<[u8]> + ?Sized),
+    ) -> Result<f32, NumberError> {
+        self.hex_float(text.as_ref())
+    }
+
+    fn hex_float<F: Float>(&self, text: &[u8]) -> Result<F, NumberError> {
+        let form = self.grammar.parse_hex_float(text)?;
+        let value = read::check_overflow(form.to_float(), self.refuse_overflow)?;
+        self.judge(|| self.broken(&form.exact()))?;
+        Ok(value)
+    }
+
+    /// Holds a value to the bounds and the step, once its type has taken it.
+    fn judge(&self, broken: impl FnOnce() -> Option<Constraint>) -> Result<(), NumberError> {
+        if self.lower.is_none() && self.upper.is_none() && self.step.is_none() {
+            return Ok(());
+        }
+        match broken() {
             Some(constraint) => Err(NumberError::value(constraint)),
             None => Ok(()),
         }
     }
 
-    fn broken<D>(&self, value: &Exact<D>) -> Option<Constraint>
-    where
-        D: DoubleEndedIterator<Item = u8> + Clone,
-    {
+    fn broken(&self, value: &impl Judged) -> Option<Constraint> {
         if let Some(bound) = &self.lower {
-            let order = value.compare(&bound.exact());
+            let order = value.compare(bound);
             if order.is_lt() || bound.exclusive && order.is_eq() {
                 return Some(bound.lower());
             }
         }
         if let Some(bound) = &self.upper {
-            let order = value.compare(&bound.exact());
+            let order = value.compare(bound);
             if order.is_gt() || bound.exclusive && order.is_eq() {
                 return Some(bound.upper());
             }
         }
         match &self.step {
-            Some(step) if !value.is_multiple_of(&step.digits, step.power) => {
-                Some(Constraint::MultipleOf)
-            }
+            Some(step) if !value.is_multiple_of(step) => Some(Constraint::MultipleOf),
             _ => None,
         }
     }
@@ -143,6 +165,32 @@ impl NumberParser {
         let upper = self.upper.as_ref().filter(|_| nan || !negative);
         let step = self.step.as_ref().map(|_| Constraint::MultipleOf);
         lower.map(Bound::lower).or(upper.map(Bound::upper)).or(step)
+    }
+}
+
+/// An exact value that a bound and a step judge.
+trait Judged {
+    fn compare(&self, bound: &Bound) -> Ordering;
+    fn is_multiple_of(&self, step: &Step) -> bool;
+}
+
+impl<D: DoubleEndedIterator<Item = u8> + Clone> Judged for Exact<D> {
+    fn compare(&self, bound: &Bound) -> Ordering {
+        self.compare(&bound.exact())
+    }
+
+    fn is_multiple_of(&self, step: &Step) -> bool {
+        self.is_multiple_of(&step.digits, step.power)
+    }
+}
+
+impl Judged for ExactBinary {
+    fn compare(&self, bound: &Bound) -> Ordering {
+        self.compare(bound.negative, &bound.magnitude(), bound.power)
+    }
+
+    fn is_multiple_of(&self, step: &Step) -> bool {
+        self.is_multiple_of(&step.digits, step.power)
     }
 }
 
@@ -182,15 +230,18 @@ impl Bound {
         }
     }
 
+    fn magnitude(&self) -> BigUint {
+        BigUint::parse_bytes(&self.digits, 10).expect("a bound is written in digits")
+    }
+
     /// The integer this is in units of ten to the power of `unit`, which is at or below its own.
     fn in_units(&self, unit: i64) -> BigInt {
-        let digits = BigUint::parse_bytes(&self.digits, 10).expect("a bound is written in digits");
         let sign = if self.negative {
             BigSign::Minus
         } else {
             BigSign::Plus
         };
-        BigInt::from_biguint(sign, digits * power_of_ten(self.power - unit))
+        BigInt::from_biguint(sign, self.magnitude() * power_of_ten(self.power - unit))
     }
 }
 
@@ -260,6 +311,7 @@ impl NumberBound {
 pub struct NumberParserBuilder {
     grammar: NumberGrammar,
     integral_decimals: bool,
+    refuse_overflow: bool,
     min: Option<NumberBound>,
     exclusive_min: Option<NumberBound>,
     max: Option<NumberBound>,
@@ -273,6 +325,17 @@ impl NumberParserBuilder {
     /// A `BigInt` so read has at most the grammar's `max_length` digits.
     pub const fn allow_integral_decimals(mut self, allow: bool) -> Self {
         self.integral_decimals = allow;
+        self
+    }
+
+    /// Refuses a finite text that rounds to an infinity, as `1e999` does to an `f64`.
+    ///
+    /// Without it such a text reads as the infinity. It changes the reads of an `f64` and an `f32`
+    /// alone, and refuses no text that says `.inf`, and none that rounds to a zero. A bound does
+    /// not take its place: a bound judges the exact value of the text, and one past the greatest
+    /// `f64` admits a text that rounds to an infinity.
+    pub const fn refuse_overflow(mut self, refuse: bool) -> Self {
+        self.refuse_overflow = refuse;
         self
     }
 
@@ -343,6 +406,7 @@ impl NumberParserBuilder {
         Ok(NumberParser {
             grammar: self.grammar,
             integral_decimals: self.integral_decimals,
+            refuse_overflow: self.refuse_overflow,
             lower,
             upper,
             step: step.map(|step| Step {

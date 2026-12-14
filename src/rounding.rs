@@ -1,3 +1,6 @@
+use core::ops::Neg;
+use core::str::FromStr;
+
 /// A binary format of IEEE 754, whose bits are a sign, an exponent and a fraction, in that order.
 pub(crate) struct Format {
     /// The bits of a significand, the one that is not stored among them.
@@ -8,17 +11,58 @@ pub(crate) struct Format {
     greatest: i64,
 }
 
-pub(crate) const BINARY32: Format = Format {
-    digits: 24,
-    least: -149,
-    greatest: 127,
-};
+/// A type of the platform's that a text is rounded to.
+pub(crate) trait Float: Copy + FromStr + Neg<Output = Self> {
+    const FORMAT: Format;
 
-pub(crate) const BINARY64: Format = Format {
-    digits: 53,
-    least: -1074,
-    greatest: 1023,
-};
+    /// The value above zero of these bits.
+    fn of_magnitude(bits: u64) -> Self;
+
+    /// The same special value as this.
+    fn of_special(value: f64) -> Self;
+
+    fn is_infinite(self) -> bool;
+}
+
+impl Float for f32 {
+    const FORMAT: Format = Format {
+        digits: 24,
+        least: -149,
+        greatest: 127,
+    };
+
+    fn of_magnitude(bits: u64) -> Self {
+        Self::from_bits(bits as u32)
+    }
+
+    fn of_special(value: f64) -> Self {
+        value as Self
+    }
+
+    fn is_infinite(self) -> bool {
+        self.is_infinite()
+    }
+}
+
+impl Float for f64 {
+    const FORMAT: Format = Format {
+        digits: 53,
+        least: -1074,
+        greatest: 1023,
+    };
+
+    fn of_magnitude(bits: u64) -> Self {
+        Self::from_bits(bits)
+    }
+
+    fn of_special(value: f64) -> Self {
+        value
+    }
+
+    fn is_infinite(self) -> bool {
+        self.is_infinite()
+    }
+}
 
 /// A value of `significand` times two to the power of `exponent`, and a little more where `more`.
 #[derive(Clone, Copy)]
@@ -79,12 +123,8 @@ impl Binary {
     }
 }
 
-pub(crate) fn to_f64(negative: bool, value: Binary) -> f64 {
-    let magnitude = f64::from_bits(value.nearest(&BINARY64));
-    if negative { -magnitude } else { magnitude }
-}
-
-pub(crate) fn to_f32(negative: bool, value: Binary) -> f32 {
-    let magnitude = f32::from_bits(value.nearest(&BINARY32) as u32);
+/// The nearest value of a type, rounded once.
+pub(crate) fn nearest<F: Float>(negative: bool, value: Binary) -> F {
+    let magnitude = F::of_magnitude(value.nearest(&F::FORMAT));
     if negative { -magnitude } else { magnitude }
 }

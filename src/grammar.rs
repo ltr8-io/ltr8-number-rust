@@ -1,5 +1,5 @@
 use crate::error::{BuildError, Constraint, Limit, NumberError};
-use crate::forms::{ComplexForm, NumberForm, RationalForm};
+use crate::forms::{ComplexForm, HexFloatForm, NumberForm, RationalForm};
 use crate::scanner::Scanner;
 
 const DEFAULT_MAX_LENGTH: usize = 128;
@@ -83,31 +83,13 @@ impl NumberGrammar {
         Scanner::new(self, text).whole(Scanner::complex)
     }
 
-    /// Reads a hexadecimal float, as `0x1.8p3`, to the nearest `f64`.
-    ///
-    /// It is rounded once, ties to even. A value too large is an infinity and one too small is a
-    /// zero, each with the sign written.
-    pub fn parse_hex_float<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<f64, NumberError> {
-        let text = text.as_ref();
+    /// Reads a hexadecimal float to its form, which a [`NumberParser`](crate::NumberParser) rounds.
+    pub(crate) fn parse_hex_float<'t>(
+        &self,
+        text: &'t [u8],
+    ) -> Result<HexFloatForm<'t>, NumberError> {
         self.check_length(text)?;
-        Ok(Scanner::new(self, text).whole(Scanner::hex_float)?.to_f64())
-    }
-
-    /// Reads a number or a hexadecimal float to the nearest `f32`.
-    ///
-    /// It is rounded once, from the exact value, where a read to an `f64` and then to an `f32`
-    /// rounds twice. A value too large is an infinity and one too small is a zero.
-    pub fn parse_binary32<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<f32, NumberError> {
-        let text = text.as_ref();
-        self.check_length(text)?;
-        let number = match Scanner::new(self, text).whole(Scanner::number) {
-            Ok(form) => return Ok(form.to_f32(text)),
-            Err(refusal) => refusal,
-        };
-        match Scanner::new(self, text).whole(Scanner::hex_float) {
-            Ok(form) => Ok(form.to_f32()),
-            Err(hex) => Err(later(number, hex)),
-        }
+        Scanner::new(self, text).whole(Scanner::hex_float)
     }
 
     /// Finds where the number that opens a text ends, whatever follows it.
@@ -143,14 +125,6 @@ impl Default for NumberGrammar {
     /// [`NumberGrammar::JSON`].
     fn default() -> Self {
         Self::JSON
-    }
-}
-
-/// The refusal of a text that two forms refuse: the one that read the further.
-fn later(a: NumberError, b: NumberError) -> NumberError {
-    match (&a, &b) {
-        (NumberError::Syntax { index: i, .. }, NumberError::Syntax { index: j, .. }) if j > i => b,
-        _ => a,
     }
 }
 

@@ -3,7 +3,7 @@
 //!
 //! - [`NumberGrammar`] says which texts are numbers, and takes one apart into its form. Its
 //!   plainest setting, [`NumberGrammar::JSON`], is exactly the `number` of RFC 8259.
-//! - [`NumberParser`] reads a text to a value, an [`i64`], an [`f64`], a
+//! - [`NumberParser`] reads a text to a value, an [`i64`], an [`f64`], an [`f32`], a
 //!   [`BigInt`](bigdecimal::num_bigint::BigInt) or a [`BigDecimal`](bigdecimal::BigDecimal), and
 //!   holds it to bounds.
 //! - [`NumberError`] says why a text is refused, and where.

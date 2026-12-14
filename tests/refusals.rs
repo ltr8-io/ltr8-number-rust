@@ -234,15 +234,16 @@ fn ask_all(grammar: &NumberGrammar, parsers: &[NumberParser], text: &[u8]) {
     let _ = grammar.parse_rational(text);
     let _ = grammar.parse_complex(text);
     if let Ok(form) = grammar.parse(text) {
-        let _ = (form.to::<i64>(), form.to::<f64>());
+        let _ = (form.to::<i64>(), form.to::<f64>(), form.to::<f32>());
         let _ = (form.to::<BigInt>(), form.to::<BigDecimal>());
     }
-    let _ = grammar.parse_hex_float(text);
-    let _ = grammar.parse_binary32(text);
     for parser in parsers {
         let refusals = [
             parser.parse::<i64>(text).err(),
             parser.parse::<f64>(text).err(),
+            parser.parse::<f32>(text).err(),
+            parser.parse_hex_float(text).err(),
+            parser.parse_hex_float32(text).err(),
             parser.parse::<BigInt>(text).err(),
             parser.parse::<BigDecimal>(text).err(),
         ];
@@ -259,6 +260,7 @@ fn parsers(grammar: NumberGrammar) -> Vec<NumberParser> {
     let builder = NumberParser::builder(grammar).allow_integral_decimals(true);
     let built = [
         builder.clone(),
+        builder.clone().refuse_overflow(true),
         builder
             .clone()
             .min(-10)
@@ -346,6 +348,8 @@ fn no_text_runs_long() {
         format!("{}/{}", nines(500), nines(523)),
         format!("0x{}", "f".repeat(1022)),
         format!("0x{}p1", "f".repeat(1020)),
+        format!("0x{}p27000", "f".repeat(1016)),
+        format!("0x{}p-27000", "f".repeat(1015)),
         format!("0.{}1", "0".repeat(1021)),
     ];
     let grammar = wide(1024);
@@ -426,6 +430,30 @@ fn no_value_is_slow_to_compute_with() {
     );
 }
 
+/// Bytes that are no UTF-8 are refused as any other wrong character. These three are what UTF-8
+/// would give a surrogate.
+#[test]
+fn bytes_that_are_no_text_are_wrong_characters() {
+    let parser = NumberParser::new(wide(128));
+    for (text, at) in [(&b"\xed\xa0\x80"[..], 0), (b"12\xed\xa0\x80", 2)] {
+        let wrong = NumberGrammar::JSON.parse(text).expect_err("a refusal");
+        assert!(matches!(
+            wrong,
+            NumberError::Syntax { reason: Reason::Character, index, .. } if index == at
+        ));
+        assert_eq!(parser.parse::<f64>(text), Err(wrong.clone()));
+        assert_eq!(parser.parse::<BigInt>(text), Err(wrong));
+    }
+    let long = [b"\xed\xa0\x80".repeat(42), b"123".to_vec()].concat();
+    assert!(matches!(
+        parser.parse::<f64>(&long),
+        Err(NumberError::Constraint {
+            constraint: Constraint::MaxLength,
+            ..
+        })
+    ));
+}
+
 #[test]
 fn the_order_of_refusals_is_length_form_type_value() {
     let parser = NumberParser::builder(NumberGrammar::JSON).min(10).build();
@@ -440,4 +468,26 @@ fn the_order_of_refusals_is_length_form_type_value() {
     assert_eq!(reason("1.5"), Ok(Reason::Decimal));
     assert_eq!(reason("-9223372036854775809"), Ok(Reason::Range));
     assert_eq!(reason("9"), Err(Constraint::Min));
+
+    let build = |refuse| {
+        let parser = NumberParser::builder(NumberGrammar::JSON).max(10);
+        parser.refuse_overflow(refuse).build().expect("a parser")
+    };
+    let range = build(true).parse::<f32>("1e39").expect_err("a refusal");
+    assert!(matches!(
+        range,
+        NumberError::Syntax {
+            reason: Reason::Range,
+            index: 0,
+            ..
+        }
+    ));
+    let max = build(false).parse::<f32>("1e39").expect_err("a refusal");
+    assert!(matches!(
+        max,
+        NumberError::Constraint {
+            constraint: Constraint::Max,
+            ..
+        }
+    ));
 }
