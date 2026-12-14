@@ -3,11 +3,12 @@
 mod random;
 
 use std::error::Error;
+use std::hash::{DefaultHasher, Hash};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use ltr8_number::bigdecimal::BigDecimal;
-use ltr8_number::bigdecimal::num_bigint::BigInt;
+use ltr8_number::bigdecimal::num_bigint::{BigInt, Sign};
 use ltr8_number::{
     BuildError, Constraint, Limit, NumberError, NumberGrammar, NumberParser, NumberParserBuilder,
     Reason,
@@ -44,8 +45,10 @@ fn a_refusal_says_what_is_wrong() {
     );
     assert_eq!(
         integer("1e128"),
-        "the integer is longer than max_length, 128 digits"
+        "the value is longer than max_length, 128 digits written out"
     );
+    let decimal = plain.parse::<BigDecimal>("1e-128").expect_err("a refusal");
+    assert_eq!(said(decimal), integer("1e128"));
     let long = "1".repeat(129);
     assert_eq!(
         integer(&long),
@@ -112,6 +115,17 @@ fn a_length_is_128_bytes_by_default_and_1024_at_most() {
         assert!(parser.parse::<BigInt>(&format!("1e{}", most - 1)).is_ok());
         let longer = parser.parse::<BigInt>(&format!("1e{most}"));
         assert_eq!(longer.map_err(limit), Err(digits));
+        for (fits, longer) in [(most - 1, most), (most - 2, usize::MAX)] {
+            for sign in ["", "-"] {
+                assert!(
+                    parser
+                        .parse::<BigDecimal>(&format!("1e{sign}{fits}"))
+                        .is_ok()
+                );
+                let longer = parser.parse::<BigDecimal>(&format!("1e{sign}{longer}"));
+                assert_eq!(longer.map_err(limit), Err(digits));
+            }
+        }
     }
     let build = |bytes| NumberGrammar::builder().max_length(bytes).build();
     assert!(build(1024).is_ok());
@@ -352,6 +366,64 @@ fn no_text_runs_long() {
     }
     let took = began.elapsed();
     assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+/// What a program does with a value read takes little time, as reading it does. `bigdecimal` writes
+/// out the zeros of an exponent, and even those of a zero.
+#[test]
+fn no_value_is_slow_to_compute_with() {
+    let nines = |count: usize| "9".repeat(count);
+    let parser = NumberParser::new(wide(1024));
+    let read = |text: &str| parser.parse::<BigDecimal>(text).expect(text);
+    let values = [
+        read("1e1023"),
+        read("-1e-1023"),
+        read(&nines(1024)),
+        read(&format!("{}e-1023", nines(1018))),
+        read(&format!("{}.{}", nines(1), nines(1022))),
+        read("0e-1023"),
+        read("0e20000000"),
+        read(&format!("0e{}", nines(1022))),
+        read("3"),
+    ];
+    let took = |act: &dyn Fn()| {
+        let began = Instant::now();
+        act();
+        began.elapsed()
+    };
+    let mut slowest = [Duration::ZERO; 3];
+    for a in &values {
+        slowest[0] = slowest[0].max(took(&|| {
+            a.hash(&mut DefaultHasher::new());
+        }));
+        slowest[2] = slowest[2].max(took(&|| {
+            let _ = (
+                a.is_integer(),
+                a.round(2),
+                a.normalized(),
+                a.to_plain_string(),
+            );
+            let _ = (a.with_scale(0), a.to_string());
+        }));
+        for b in &values {
+            slowest[1] = slowest[1].max(took(&|| {
+                let _ = (a + b, a - b);
+            }));
+            slowest[2] = slowest[2].max(took(&|| {
+                let _ = (a * b, a.cmp(b), a == b);
+                if b.sign() != Sign::NoSign {
+                    let _ = a % b;
+                }
+            }));
+        }
+    }
+    println!("slowest hash, add and subtract, others: {slowest:?}");
+    assert!(
+        slowest
+            .iter()
+            .all(|&took| took < Duration::from_millis(100)),
+        "{slowest:?}"
+    );
 }
 
 #[test]

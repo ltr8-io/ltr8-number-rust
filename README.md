@@ -113,7 +113,12 @@ it is built.
 | What is read | Default | At most | Counted in |
 |---|---|---|---|
 | A number, rational, complex number or hexadecimal float | 128 | 1,024 | UTF-8 bytes of the text |
-| A `BigInt` read from a decimal, with `allow_integral_decimals` | 128 | 1,024 | UTF-8 bytes of the text, and then digits of the integer, those an exponent adds among them: `1e128` has 129 |
+| The exact value of a decimal, a `BigInt` or a `BigDecimal` | 128 | 1,024 | digits of the value written out with no exponent, its sign and its point aside |
+
+An exponent makes a long value of a short text. `1e-127` has 128 digits written out and is read, and
+`1e-128` is refused, as `1e128` is. So what is read is quick to add, to round and to hash. An `i64`,
+an `f64`, an `f32` and an integer in base 16, 8 or 2 are held to the length of the text alone. An
+exponent above zero adds nothing to a zero, so `0e9` is read as 0, and `0.00` keeps its scale of 2.
 
 Both limits are this library's and no standard's. Every integer of 256 bits fits the default, in
 decimal or hexadecimal, separators and all. A grammar takes a longer text, up to 1,024:
@@ -135,7 +140,7 @@ assert!(matches!(
 ```
 
 The library does not read a text past 1,024 bytes, which takes a parser of one's own. The limit
-bounds the work a text costs and not its value, which `max` does.
+bounds the work that a text and its value cost. A `max` bounds the value.
 
 A text past the limit is refused before any of it is read, so it may be a number or not. It is a
 `Constraint`, and never the `Syntax` of a malformed text. `scan` holds no length, since it makes
@@ -144,34 +149,6 @@ and one above 128 needs a `max_length` beside it. Neither is on a text that is w
 writes its value whole.
 
 A bound or a `multiple_of` has at most 1,024 digits, and a power of ten of -8,192 to 8,192.
-
-### A large exponent
-
-No read does work in proportion to an exponent, but some of what `bigdecimal` does with the value
-is, in time and in memory. `1e-20000000` is eleven bytes of text, and to add 1 to it took two
-seconds. To add, subtract, take a remainder, round, hash, ask `is_integer` or convert to an integer
-may write out every zero. A zero has an exponent too, as `0e-20000000` has.
-
-**Bounds do not prevent it**: that text is within a `min` of 0 and a `max` of 100. A program that
-computes with a `BigDecimal` of text it does not trust checks the scale first, against the greatest
-it has a use for:
-
-```rust
-use ltr8_number::bigdecimal::BigDecimal;
-use ltr8_number::{NumberGrammar, NumberParser};
-
-fn price(text: &str) -> Option<BigDecimal> {
-    let parser = NumberParser::builder(NumberGrammar::JSON).min(0).max(100).build().ok()?;
-    let price: BigDecimal = parser.parse(text).ok()?;
-    // The digits after the point, or below zero for the zeros before it.
-    let scale = price.fractional_digit_count();
-    (-30..=30).contains(&scale).then_some(price)
-}
-
-assert!(price("1.50").is_some());
-assert!(price("1e-20000000").is_none());
-assert!(price("0e-20000000").is_none());
-```
 
 ## Requirements
 

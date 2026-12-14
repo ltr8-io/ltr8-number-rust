@@ -52,6 +52,16 @@ impl<D: DoubleEndedIterator<Item = u8> + Clone> Exact<D> {
         }
     }
 
+    /// How many digits the value has written out with no exponent, a zero before its point among
+    /// them.
+    pub(crate) fn written_digits(&self) -> i64 {
+        if self.power < 0 {
+            self.count.max(1 - self.power)
+        } else {
+            self.integer_digits().max(1)
+        }
+    }
+
     /// The digits before the point, those that the power of ten adds among them. A caller holds
     /// [`integer_digits`](Self::integer_digits) to a limit first.
     pub(crate) fn integer(&self) -> impl Iterator<Item = u8> + use<'_, D> {

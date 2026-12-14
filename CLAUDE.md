@@ -116,6 +116,11 @@ Each is easy to break silently; the test that holds it is named.
 - **No read does work in proportion to an exponent.** A value is compared and its step judged on
   its digits and its power of ten, in `src/exact.rs`, and not by `BigDecimal`, some of whose
   operations write out the zeros (`no_text_runs_long`).
+- **An exact value has at most the grammar's `max_length` digits written out**, so that what
+  `bigdecimal` does with it is quick too. The digits are counted before the value is made, and a
+  form holds the limit of the grammar that read it
+  (`a_decimal_is_held_to_the_digits_it_is_written_out_in`, `no_value_is_slow_to_compute_with`). A
+  zero is read with no exponent above zero, since `bigdecimal` writes out the zeros of a zero.
 - **No text panics** (`no_text_panics`). Each `expect` in `src/` says what makes it so.
 - **A bound and a step judge the exact value of the text**, never the `f64` it rounds to, so the
   four reads agree (`tests/values.rs`).

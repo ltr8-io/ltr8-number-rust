@@ -1,6 +1,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::hash::{Hash, Hasher};
 use core::str::{self, FromStr};
 
 use bigdecimal::BigDecimal;
@@ -14,10 +15,6 @@ use crate::rounding::{self, Binary};
 /// Further than any exponent that changes an answer, and near enough that no sum of two passes an
 /// `i64`: a text has at most 1,024 digits to set against it.
 const FAR_EXPONENT: i64 = 1 << 60;
-
-/// The decimal exponents that an exact decimal is read with.
-const LEAST_EXPONENT: i64 = -(i32::MAX as i64);
-const GREATEST_EXPONENT: i64 = 1 << 31;
 
 /// A sign written before a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -62,6 +59,25 @@ pub struct BasedIntegerForm<'t> {
 pub struct FloatForm<'t> {
     pub(crate) sign: Option<Sign>,
     pub(crate) decimal: Decimal<'t>,
+    pub(crate) max_length: MaxLength,
+}
+
+/// The `max_length` of the grammar that read a form, which the form's exact value is held to.
+///
+/// It is no part of what is written, so forms of the same parts are equal whatever theirs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MaxLength(pub(crate) u16);
+
+impl PartialEq for MaxLength {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for MaxLength {}
+
+impl Hash for MaxLength {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
 /// `.nan` or an infinity.
@@ -164,9 +180,9 @@ fn nearest<F: FromStr>(text: &[u8]) -> F {
 impl NumberForm<'_> {
     /// Reads this to an `i64`, an `f64`, a `BigInt` or a `BigDecimal`.
     ///
-    /// It reads what [`NumberParser::new`](crate::NumberParser::new) does, and refuses the same: a
-    /// decimal is no integer, and a special value is an `f64` alone. An integer is always a
-    /// `BigInt`.
+    /// It reads what [`NumberParser::new`](crate::NumberParser::new) of the same grammar does, and
+    /// refuses the same. A decimal is no integer, and is a `BigDecimal` where it has at most the
+    /// grammar's `max_length` digits written out. A special value is an `f64` alone.
     ///
     /// ```
     /// use ltr8_number::NumberGrammar;
@@ -335,17 +351,33 @@ impl<'t> FloatForm<'t> {
         self.decimal.exponent.map(|(_, digits)| digits)
     }
 
-    /// Reads this as [`NumberForm::to`] does. A decimal has its digits as written, so `1.50` has a
-    /// scale of 2.
-    ///
-    /// A decimal is refused, as [`Reason::Range`], where its power of ten is below -(2^31 - 1) or
-    /// above 2^31.
+    /// Reads this as [`NumberForm::to`] does.
     pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
         NumberForm::Float(*self).to()
     }
 
+    /// The decimal this is, its digits as written, where it has few enough.
+    ///
+    /// A zero written out has no more digits for an exponent above zero, so it is read with none:
+    /// the exponent may be past an `i64`, and `bigdecimal` writes out the zeros even of a zero.
     pub(crate) fn to_decimal(self) -> Result<BigDecimal, NumberError> {
-        self.decimal.to_decimal(self.sign)
+        let exact = self.exact();
+        self.hold(exact.written_digits())?;
+        let power = self.decimal.power();
+        let power = if exact.is_zero() { power.min(0) } else { power };
+        let digits: Vec<u8> = self.decimal.digits().collect();
+        let digits = BigUint::parse_bytes(&digits, 10).expect("a decimal has one digit or more");
+        Ok(BigDecimal::new(signed(self.sign, digits), -power))
+    }
+
+    /// Holds the digits of an exact value to the limit of the grammar, before it is made.
+    fn hold(self, digits: i64) -> Result<(), NumberError> {
+        let most = self.max_length.0;
+        if digits > i64::from(most) {
+            let limit = Limit::Digits(most.into());
+            return Err(NumberError::length(Constraint::MaxLength, limit));
+        }
+        Ok(())
     }
 
     /// The integer this is, where it is one that an `i64` holds.
@@ -359,13 +391,10 @@ impl<'t> FloatForm<'t> {
         to_i64(self.sign, exact.integer(), 10).ok_or(range)
     }
 
-    /// The integer this is, where it is one of at most `max_length` digits.
-    pub(crate) fn to_bigint(self, max_length: usize) -> Result<BigInt, NumberError> {
+    /// The integer this is, where it is one and has few enough digits.
+    pub(crate) fn to_bigint(self) -> Result<BigInt, NumberError> {
         let exact = self.to_integral()?;
-        if exact.integer_digits() > max_length as i64 {
-            let limit = Limit::Digits(max_length);
-            return Err(NumberError::length(Constraint::MaxLength, limit));
-        }
+        self.hold(exact.integer_digits())?;
         let digits: Vec<u8> = exact.integer().collect();
         let magnitude = BigUint::parse_bytes(&digits, 10).unwrap_or_default();
         Ok(signed(self.sign, magnitude))
@@ -408,16 +437,6 @@ impl<'t> Decimal<'t> {
     fn power(self) -> i64 {
         let fraction = without_separators(self.fraction.unwrap_or("")).count();
         exponent(self.exponent) - fraction as i64
-    }
-
-    fn to_decimal(self, sign: Option<Sign>) -> Result<BigDecimal, NumberError> {
-        let power = self.power();
-        if !(LEAST_EXPONENT..=GREATEST_EXPONENT).contains(&power) {
-            return Err(NumberError::syntax(Reason::Range, 0));
-        }
-        let digits: Vec<u8> = self.digits().collect();
-        let digits = BigUint::parse_bytes(&digits, 10).expect("a decimal has one digit or more");
-        Ok(BigDecimal::new(signed(sign, digits), -power))
     }
 }
 

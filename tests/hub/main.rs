@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use ltr8_number::bigdecimal::BigDecimal;
-use ltr8_number::bigdecimal::num_bigint::BigInt;
+use ltr8_number::bigdecimal::num_bigint::{BigInt, Sign as BigSign};
 use ltr8_number::{
     BuildError, ComplexForm, Constraint, FromNumber, NumberError, NumberForm, NumberGrammar,
     NumberParser, RationalForm, Reason, Sign, SpecialValue, float_text,
@@ -338,8 +338,25 @@ fn number(form: NumberForm<'_>) -> Value {
             ("value", Some(json!(integer(form.to())))),
         ]),
         NumberForm::Float(form) => {
-            let value = form.to().expect("the suite states its scale");
-            let (digits, exponent) = unscaled(&value);
+            // The suite states the scale of a form however far it is, and a value is held to a
+            // length, so the scale is worked out from the parts. Where there is a value they agree.
+            let part = |part: Option<&str>| part.unwrap_or("").replace('_', "");
+            let fraction = part(form.fraction());
+            let minus = |sign| if sign == Some(Sign::Minus) { "-" } else { "" };
+            let exponent = minus(form.exponent_sign()).to_owned() + &part(form.exponent());
+            let digits = part(form.integer()) + &fraction;
+            let digits = BigInt::from_str(&digits).expect("digits");
+            let digits = if minus(form.sign()) == "-" {
+                -digits
+            } else {
+                digits
+            };
+            let exponent = exponent.parse().unwrap_or(0) - fraction.len() as i64;
+            if let Ok(value) = form.to::<BigDecimal>() {
+                let zero = value.sign() == BigSign::NoSign;
+                let read = if zero { exponent.min(0) } else { exponent };
+                assert_eq!(unscaled(&value), (digits.to_string(), read));
+            }
             object(&[
                 ("kind", Some(json!("float"))),
                 ("sign", sign(form.sign())),
@@ -347,7 +364,7 @@ fn number(form: NumberForm<'_>) -> Value {
                 ("fraction", form.fraction().map(Value::from)),
                 ("exponent_sign", sign(form.exponent_sign())),
                 ("exponent", form.exponent().map(Value::from)),
-                ("unscaled", Some(json!(digits))),
+                ("unscaled", Some(json!(digits.to_string()))),
                 ("scale", Some(json!(-exponent))),
             ])
         }

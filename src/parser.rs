@@ -75,6 +75,9 @@ impl NumberParser {
     ///
     /// Only an `f64` is rounded, once and to the nearest. What a type cannot hold is refused, so a
     /// decimal is refused by an integer, and a value that rounds to an infinity by an `f64`.
+    ///
+    /// A `BigDecimal` is refused where its value, written out with no exponent, has more digits
+    /// than the grammar's `max_length`: `1e-127` has 128. `0e9` is read as 0.
     pub fn parse<T: FromNumber>(
         &self,
         text: &(impl AsRef<[u8]> + ?Sized),
@@ -83,7 +86,7 @@ impl NumberParser {
         let form = self.grammar.parse_bytes(text)?;
         let with = With {
             text: Some(text),
-            integral_digits: self.integral_decimals.then_some(self.grammar.max_length),
+            integral_decimals: self.integral_decimals,
         };
         let value = T::read(&form, with)?;
         self.judge(&form)?;
@@ -267,8 +270,7 @@ pub struct NumberParserBuilder {
 impl NumberParserBuilder {
     /// Reads a decimal whose value is an integer, as `1.0` and `1e3`, to an integer type.
     ///
-    /// A `BigInt` so read has at most the grammar's `max_length` digits, those that the exponent
-    /// adds among them.
+    /// A `BigInt` so read has at most the grammar's `max_length` digits.
     pub const fn allow_integral_decimals(mut self, allow: bool) -> Self {
         self.integral_decimals = allow;
         self

@@ -2,8 +2,8 @@ use core::str;
 
 use crate::error::{NumberError, Reason};
 use crate::forms::{
-    BasedIntegerForm, ComplexForm, Decimal, FloatForm, HexFloatForm, IntegerForm, NumberForm,
-    RationalForm, Sign, SpecialValue, SpecialValueForm,
+    BasedIntegerForm, ComplexForm, Decimal, FloatForm, HexFloatForm, IntegerForm, MaxLength,
+    NumberForm, RationalForm, Sign, SpecialValue, SpecialValueForm,
 };
 use crate::grammar::NumberGrammar;
 
@@ -170,7 +170,12 @@ impl<'g, 't> Scanner<'g, 't> {
                 fraction: None,
                 exponent: None,
             } => NumberForm::Integer(IntegerForm { sign, digits }),
-            decimal => NumberForm::Float(FloatForm { sign, decimal }),
+            decimal => NumberForm::Float(FloatForm {
+                sign,
+                decimal,
+                // A grammar's is 1,024 at most.
+                max_length: MaxLength(self.grammar.max_length as u16),
+            }),
         })
     }
 

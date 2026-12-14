@@ -2,6 +2,7 @@
 
 mod random;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::str::FromStr;
 
 use ltr8_number::bigdecimal::BigDecimal;
@@ -294,20 +295,73 @@ fn a_based_integer_is_judged_as_the_integer_it_is() {
     );
 }
 
+/// The digits are counted here in the value written out, which the library never does.
 #[test]
-fn a_decimal_is_its_digits_as_written() {
-    let mut random = Random(6);
-    let parser = NumberParser::new(NumberGrammar::JSON);
-    for _ in 0..20_000 {
-        let (text, _) = small_decimal(&mut random);
-        let read = parser.parse::<BigDecimal>(&text).expect("a decimal");
-        let other = BigDecimal::from_str(&text).expect("a decimal");
-        assert_eq!(
-            read.into_bigint_and_scale(),
-            other.into_bigint_and_scale(),
-            "{text}"
-        );
+fn a_decimal_is_held_to_the_digits_it_is_written_out_in() {
+    let mut random = Random(10);
+    let (mut read, mut refused) = (0, 0);
+    for _ in 0..40_000 {
+        let most = 1 + random.below(40);
+        let grammar = NumberGrammar::builder()
+            .max_length(most)
+            .allow_leading_point(true);
+        let grammar = grammar.build().expect("a grammar");
+        let length = 1 + random.below(6);
+        let written = digits(&mut random, 10, length);
+        let written = random.one_of(&["", "0.", "0.00", "."]).to_owned() + &written;
+        let text = format!("{written}e{}", random.below(60) as i64 - 30);
+        let Ok(form) = grammar.parse(&text) else {
+            continue;
+        };
+
+        let exact = BigDecimal::from_str(&text).expect("a decimal");
+        let (unscaled, scale) = exact.as_bigint_and_scale();
+        let zero = *unscaled == BigInt::from(0);
+        // A zero is written out as one, whatever is above it.
+        let exact = if zero {
+            BigDecimal::new(0.into(), scale.max(0))
+        } else {
+            exact.clone()
+        };
+        let plain = exact.to_plain_string();
+        let count = plain.bytes().filter(u8::is_ascii_digit).count();
+
+        let answer = NumberParser::new(grammar).parse::<BigDecimal>(&text);
+        assert_eq!(form.to::<BigDecimal>(), answer, "{text}");
+        if count > most {
+            assert_eq!(
+                said(answer),
+                broken(Constraint::MaxLength),
+                "{text} in {most}"
+            );
+            refused += 1;
+        } else {
+            let answer = answer.expect(&text).into_bigint_and_scale();
+            assert_eq!(answer, exact.into_bigint_and_scale(), "{text} in {most}");
+            read += 1;
+        }
     }
+    println!("{read} read, {refused} refused");
+    assert!(read > 5_000 && refused > 5_000);
+}
+
+/// A form is equal to another of the same parts, whichever grammar read it.
+#[test]
+fn a_form_is_what_is_written_and_no_more() {
+    let [by_json, by_wide] = [NumberGrammar::JSON, wide()].map(|grammar| grammar.parse("1e200"));
+    assert_eq!(by_json, by_wide);
+    let (by_json, by_wide) = (by_json.expect("a form"), by_wide.expect("a form"));
+    let hash = |form: &NumberForm<'_>| {
+        let mut hasher = DefaultHasher::new();
+        form.hash(&mut hasher);
+        hasher.finish()
+    };
+    assert_eq!(hash(&by_json), hash(&by_wide));
+    assert_eq!(
+        said(by_json.to::<BigDecimal>()),
+        broken(Constraint::MaxLength)
+    );
+    assert!(by_wide.to::<BigDecimal>().is_ok());
 }
 
 /// A form is read as a parser with no option reads its text.

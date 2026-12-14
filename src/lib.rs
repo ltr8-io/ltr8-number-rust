@@ -20,27 +20,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! # A large exponent
-//!
-//! No read here does work in proportion to an exponent, but some of what `bigdecimal` does with the
-//! value is, in time and in memory. `1e-20000000` is eleven bytes of text, and to add 1 to it took
-//! two seconds. To add, subtract, take a remainder, round, hash, ask `is_integer` or convert to an
-//! integer may write out every zero. A zero has an exponent too, as `0e-20000000` has.
-//!
-//! **Bounds do not prevent it**: that text is within a `min` of 0 and a `max` of 100. A program
-//! that computes with a [`BigDecimal`] of text it does not trust checks the scale first:
-//!
-//! ```
-//! use ltr8_number::{NumberGrammar, NumberParser, bigdecimal::BigDecimal};
-//!
-//! let parser = NumberParser::new(NumberGrammar::JSON);
-//! let price: BigDecimal = parser.parse("1e-20000000")?;
-//! let usable = (-30..=30).contains(&price.fractional_digit_count());
-//! assert!(!usable);
-//! # Ok::<(), ltr8_number::NumberError>(())
-//! ```
-//!
-//! [`BigDecimal`]: bigdecimal::BigDecimal
+//! An exact value is held to the length of a text: a `BigInt` or a `BigDecimal` read from a decimal
+//! has at most the grammar's `max_length` digits written out, 128 unless it is set. So a text of a
+//! few bytes, as `1e-20000000`, is not read to a value that is slow to add or to hash.
 
 #![no_std]
 

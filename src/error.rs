@@ -23,7 +23,7 @@ pub enum Reason {
 pub enum Constraint {
     /// The text is shorter than `min_length`.
     MinLength,
-    /// The text is longer than `max_length`, or the integer it names is.
+    /// The text is longer than `max_length`, or its exact value written out is.
     MaxLength,
     /// The value is below `min`.
     Min,
@@ -43,7 +43,7 @@ pub enum Constraint {
 pub enum Limit {
     /// The UTF-8 bytes of the text.
     Bytes(usize),
-    /// The digits of an integer, those that an exponent adds among them.
+    /// The digits of an exact value written out, those that an exponent adds among them.
     Digits(usize),
 }
 
@@ -104,8 +104,7 @@ impl fmt::Display for NumberError {
             Self::Constraint { constraint, limit } => {
                 f.write_str(match limit {
                     Some(Limit::Bytes(_)) => "the text is ",
-                    Some(Limit::Digits(_)) => "the integer is ",
-                    None => "the value is ",
+                    Some(Limit::Digits(_)) | None => "the value is ",
                 })?;
                 f.write_str(match constraint {
                     Constraint::MinLength => "shorter than min_length",
@@ -118,7 +117,7 @@ impl fmt::Display for NumberError {
                 })?;
                 match limit {
                     Some(Limit::Bytes(n)) => write!(f, ", {n} UTF-8 bytes"),
-                    Some(Limit::Digits(n)) => write!(f, ", {n} digits"),
+                    Some(Limit::Digits(n)) => write!(f, ", {n} digits written out"),
                     None => Ok(()),
                 }
             }
