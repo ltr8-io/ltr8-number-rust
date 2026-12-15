@@ -15,6 +15,9 @@ categories = ["parser-implementations", "no-std"]
 include = ["/src/", "/CHANGELOG.md", "/LICENSE", "/NOTICE", "/README.md"]
 
 [dependencies]
+# Counts a text's code points against a limit, each ill-formed subpart of UTF-8 as one. It needs
+# `alloc`, as this crate does.
+ltr8-unicode-units = "1.0"
 # 0.4.7 is the first with `into_bigint_and_scale`.
 bigdecimal = { version = "0.4.7", default-features = false }
 

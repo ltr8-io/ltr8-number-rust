@@ -4,6 +4,17 @@ What each version of `ltr8-number` changed. The versions are the project's, the 
 
 ## Unreleased
 
+- Changed: a text's length counts code points, as every port's does, where it counted UTF-8 bytes.
+  `max_length` and `min_length` keep their figures, 128 by default and 1,024 at most. A text of 100
+  two-byte characters, over the limit before, is within it now. Each maximal subpart of ill-formed
+  UTF-8 counts one code point, so `E2 82` is one. A refusal's message says "code points", and an
+  index still counts bytes (ltr8-io/ltr8-number#41).
+- Removed: `Limit::Bytes`. `Limit::CodePoints` takes its place, and a program that matched on it
+  matches on the new name (ltr8-io/ltr8-number#41).
+- Added: the crate depends on `ltr8-unicode-units` 1.0, which needs `alloc`, as the crate does.
+- Changed: a refusal holds nothing of the text, as it did before; a test now holds every way to
+  refuse (ltr8-io/ltr8-number#45).
+
 - Added: a number's text read in full, against a grammar the caller sets, from the `number` of RFC
   8259 to wider forms other standards define. It gives the form as written, and the exact value as
   an `i64`, a `BigInt` or a `BigDecimal`, held to bounds and a step.

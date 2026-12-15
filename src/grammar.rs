@@ -1,3 +1,5 @@
+use ltr8_unicode_units::{is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes};
+
 use crate::error::{BuildError, Constraint, Limit, NumberError};
 use crate::forms::{ComplexForm, HexFloatForm, NumberForm, RationalForm};
 use crate::scanner::Scanner;
@@ -8,7 +10,7 @@ const GREATEST_MAX_LENGTH: usize = 1024;
 /// Which texts are numbers, and how long one may be.
 ///
 /// Every switch is off until it is set, and each only adds texts. A text longer than `max_length`,
-/// 128 UTF-8 bytes unless it is set and 1,024 at most, is refused before any of it is read, as is
+/// 128 code points unless it is set and 1,024 at most, is refused before any of it is read, as is
 /// one shorter than `min_length`. [`scan`](Self::scan) alone is held to neither.
 ///
 /// A grammar may be a constant:
@@ -34,7 +36,7 @@ pub struct NumberGrammar {
 }
 
 impl NumberGrammar {
-    /// The `number` of RFC 8259, JSON's, of at most 128 bytes: every switch off.
+    /// The `number` of RFC 8259, JSON's, of at most 128 code points: every switch off.
     pub const JSON: Self = Self {
         plus_sign: false,
         leading_point: false,
@@ -109,12 +111,14 @@ impl NumberGrammar {
     }
 
     fn check_length(&self, text: &[u8]) -> Result<(), NumberError> {
-        if text.len() < self.min_length {
-            let limit = Limit::Bytes(self.min_length);
+        // A text that is no UTF-8 counts one code point for each maximal subpart of its ill-formed
+        // octets, as ltr8-unicode-units counts, and a bound reads no more than the limit of them.
+        if is_shorter_than_code_points_bytes(text, self.min_length) {
+            let limit = Limit::CodePoints(self.min_length);
             return Err(NumberError::length(Constraint::MinLength, limit));
         }
-        if text.len() > self.max_length {
-            let limit = Limit::Bytes(self.max_length);
+        if is_longer_than_code_points_bytes(text, self.max_length) {
+            let limit = Limit::CodePoints(self.max_length);
             return Err(NumberError::length(Constraint::MaxLength, limit));
         }
         Ok(())
@@ -164,24 +168,24 @@ impl NumberGrammarBuilder {
         self
     }
 
-    /// Refuses a text shorter than this, in UTF-8 bytes.
-    pub const fn min_length(mut self, bytes: usize) -> Self {
-        self.0.min_length = bytes;
+    /// Refuses a text shorter than this, in code points.
+    pub const fn min_length(mut self, code_points: usize) -> Self {
+        self.0.min_length = code_points;
         self
     }
 
-    /// Refuses a text longer than this, in UTF-8 bytes: 1 to 1,024, and 128 unless it is set.
+    /// Refuses a text longer than this, in code points: 1 to 1,024, and 128 unless it is set.
     ///
     /// A [`NumberParser`](crate::NumberParser) holds the digits of a `BigInt` to it too.
-    pub const fn max_length(mut self, bytes: usize) -> Self {
-        self.0.max_length = bytes;
+    pub const fn max_length(mut self, code_points: usize) -> Self {
+        self.0.max_length = code_points;
         self
     }
 
     /// Makes the grammar, or refuses lengths that admit no text or too long a one.
     pub const fn build(self) -> Result<NumberGrammar, BuildError> {
         if self.0.max_length == 0 || self.0.max_length > GREATEST_MAX_LENGTH {
-            return Err(BuildError("max_length is not 1 to 1024 UTF-8 bytes"));
+            return Err(BuildError("max_length is not 1 to 1024 code points"));
         }
         if self.0.min_length > self.0.max_length {
             return Err(BuildError("min_length is above max_length"));

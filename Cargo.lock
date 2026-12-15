@@ -38,8 +38,15 @@ name = "ltr8-number"
 version = "0.0.0"
 dependencies = [
  "bigdecimal",
+ "ltr8-unicode-units",
  "serde_json",
 ]
+
+[[package]]
+name = "ltr8-unicode-units"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b449f0eecba889298d57f5604630a328c35c7c361a3cec17b94e666df0bf2407"
 
 [[package]]
 name = "memchr"
