@@ -152,7 +152,7 @@ it is built.
 
 | What is read | Default | At most | Counted in |
 |---|---|---|---|
-| A number, rational, complex number or hexadecimal float | 128 | 1,024 | UTF-8 bytes of the text |
+| A number, rational, complex number or hexadecimal float | 128 | 1,024 | code points of the text |
 | The exact value of a decimal, a `BigInt` or a `BigDecimal` | 128 | 1,024 | digits of the value written out with no exponent, its sign and its point aside |
 
 An exponent makes a long value of a short text. `1e-127` has 128 digits written out and is read, and
@@ -172,17 +172,20 @@ let long = NumberGrammar::builder().max_length(1000).build().unwrap();
 assert!(NumberParser::new(long).parse::<BigInt>(&digits).is_ok());
 
 let refusal = NumberGrammar::JSON.parse(&digits).unwrap_err();
-assert_eq!(refusal.to_string(), "the text is longer than max_length, 128 UTF-8 bytes");
+assert_eq!(refusal.to_string(), "the text is longer than max_length, 128 code points");
 assert!(matches!(
     refusal,
     NumberError::Constraint { constraint: Constraint::MaxLength, .. }
 ));
 ```
 
-The library does not read a text past 1,024 bytes, which takes a parser of one's own. The limit
-bounds the work that a text and its value cost. A `max` bounds the value.
+The library does not read a text past 1,024 code points, which takes a parser of one's own. The
+limit bounds the work that a text and its value cost. A `max` bounds the value.
 
-A text past the limit is refused before any of it is read, so it may be a number or not. It is a
+A text past the limit is refused before any of it is read as a number, so it may be one or not. A
+text of more than four times the limit in bytes is refused unread; one of fewer is counted, in code
+points, as far as the limit and no further. Each maximal subpart of ill-formed UTF-8 counts one, so
+`E2 82` is one and `ED A0 80` is three, as ltr8-unicode-units counts them. It is a
 `Constraint`, and never the `Syntax` of a malformed text. `scan` holds no length, since it makes
 nothing and takes time in line with the text. `min_length` refuses a shorter text in the same way,
 and one above 128 needs a `max_length` beside it. Neither is on a text that is written: `float_text`
@@ -192,9 +195,13 @@ A bound or a `multiple_of` has at most 1,024 digits, and a power of ten of -8,19
 
 ## Requirements
 
-- Rust 1.85 or later. The library needs `alloc` and not the standard library.
-- One dependency, [`bigdecimal`](https://crates.io/crates/bigdecimal), with the crates it brings. It
-  is exported as `ltr8_number::bigdecimal`, so that a program uses the version this library does.
+- Rust 1.85 or later. The library needs `alloc` and not the standard library, and so does its
+  dependency ltr8-unicode-units, whose 1.0.0 has an unconditional `extern crate alloc`
+  ([ltr8-io/ltr8-unicode-units#30](https://github.com/ltr8-io/ltr8-unicode-units/issues/30)).
+- Two dependencies: [`ltr8-unicode-units`](https://crates.io/crates/ltr8-unicode-units), which counts
+  a text's code points against a limit, and [`bigdecimal`](https://crates.io/crates/bigdecimal), with
+  the crates it brings. The second is exported as `ltr8_number::bigdecimal`, so that a program uses
+  the version this library does.
 
 ## Building
 

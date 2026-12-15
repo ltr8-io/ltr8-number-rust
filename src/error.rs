@@ -46,8 +46,8 @@ pub enum Constraint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Limit {
-    /// The UTF-8 bytes of the text.
-    Bytes(usize),
+    /// The code points of the text, each maximal subpart of ill-formed UTF-8 counting one.
+    CodePoints(usize),
     /// The digits of an exact value written out, those that an exponent adds among them.
     Digits(usize),
 }
@@ -108,7 +108,7 @@ impl fmt::Display for NumberError {
             },
             Self::Constraint { constraint, limit } => {
                 f.write_str(match limit {
-                    Some(Limit::Bytes(_)) => "the text is ",
+                    Some(Limit::CodePoints(_)) => "the text is ",
                     Some(Limit::Digits(_)) | None => "the value is ",
                 })?;
                 f.write_str(match constraint {
@@ -121,7 +121,7 @@ impl fmt::Display for NumberError {
                     Constraint::MultipleOf => "no multiple of multiple_of",
                 })?;
                 match limit {
-                    Some(Limit::Bytes(n)) => write!(f, ", {n} UTF-8 bytes"),
+                    Some(Limit::CodePoints(n)) => write!(f, ", {n} code points"),
                     Some(Limit::Digits(n)) => write!(f, ", {n} digits written out"),
                     None => Ok(()),
                 }

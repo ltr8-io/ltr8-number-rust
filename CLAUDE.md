@@ -90,8 +90,10 @@ permanent. The steps are not written yet.
 
 ## Conventions
 
-- `bigdecimal` is the only runtime dependency, with its default features off. Dev-dependencies are
-  few.
+- `ltr8-unicode-units` 1.0 and `bigdecimal` are the runtime dependencies, `bigdecimal` with its
+  default features off. ltr8-unicode-units 1.0.0 has an unconditional `extern crate alloc`
+  (ltr8-io/ltr8-unicode-units#30), so the crate needs `alloc`, as this one already does.
+  Dev-dependencies are few.
 - No unsafe code, which `Cargo.toml` forbids, and no use of the standard library in `src/`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. The public surface is the one place a
@@ -105,7 +107,7 @@ permanent. The steps are not written yet.
 Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
-  port declares it lacks: no text of Rust's holds one (`tests/hub`). The 725 of `octets` run too,
+  port declares it lacks: no text of Rust's holds one (`tests/hub`). The 779 of `octets` run too,
   as a slice of bytes and as one of a larger slice. The counts are asserted, so a change of the pin
   changes them. 24 cases give a length below zero, which no `usize` holds, and the
   reader takes that for the refusal. An option that the reader does not know, or that the case's

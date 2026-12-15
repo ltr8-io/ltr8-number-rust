@@ -52,7 +52,7 @@ fn a_refusal_says_what_is_wrong() {
     let long = "1".repeat(129);
     assert_eq!(
         integer(&long),
-        "the text is longer than max_length, 128 UTF-8 bytes"
+        "the text is longer than max_length, 128 code points"
     );
     let range = plain.parse::<i64>("1e19").expect_err("a refusal");
     assert_eq!(said(range), "the value is past the range of the type");
@@ -63,7 +63,7 @@ fn a_refusal_says_what_is_wrong() {
     let short = short.parse("12").expect_err("a refusal");
     assert_eq!(
         said(short),
-        "the text is shorter than min_length, 3 UTF-8 bytes"
+        "the text is shorter than min_length, 3 code points"
     );
 
     let bounded = |make: fn(NumberParserBuilder) -> NumberParserBuilder| {
@@ -88,7 +88,7 @@ fn a_refusal_says_what_is_wrong() {
 
 /// The figures the README states.
 #[test]
-fn a_length_is_128_bytes_by_default_and_1024_at_most() {
+fn a_length_is_128_code_points_by_default_and_1024_at_most() {
     let limit = |refusal| match refusal {
         NumberError::Constraint {
             constraint, limit, ..
@@ -96,18 +96,24 @@ fn a_length_is_128_bytes_by_default_and_1024_at_most() {
         other => panic!("{other:?}"),
     };
     for (grammar, most) in [(NumberGrammar::JSON, 128), (wide(1024), 1024)] {
-        let bytes = (Constraint::MaxLength, Some(Limit::Bytes(most)));
+        let code_points = (Constraint::MaxLength, Some(Limit::CodePoints(most)));
         assert!(grammar.parse(&"1".repeat(most)).is_ok());
         assert_eq!(
             grammar.parse(&"1".repeat(most + 1)).map_err(limit),
-            Err(bytes)
+            Err(code_points)
         );
         assert_eq!(
             grammar.parse(&"x".repeat(most + 1)).map_err(limit),
-            Err(bytes)
+            Err(code_points)
         );
-        let euros = "\u{20ac}".repeat(most / 3 + 1);
-        assert_eq!(grammar.parse(&euros).map_err(limit), Err(bytes));
+        // Three octets of UTF-8 a code point are within the limit as long as it is.
+        let euros = "\u{20ac}".repeat(most);
+        assert!(!matches!(
+            grammar.parse(&euros),
+            Err(NumberError::Constraint { .. })
+        ));
+        let euros = "\u{20ac}".repeat(most + 1);
+        assert_eq!(grammar.parse(&euros).map_err(limit), Err(code_points));
 
         let digits = (Constraint::MaxLength, Some(Limit::Digits(most)));
         let parser = NumberParser::builder(grammar).allow_integral_decimals(true);
@@ -127,9 +133,143 @@ fn a_length_is_128_bytes_by_default_and_1024_at_most() {
             }
         }
     }
-    let build = |bytes| NumberGrammar::builder().max_length(bytes).build();
+    let build = |code_points| NumberGrammar::builder().max_length(code_points).build();
     assert!(build(1024).is_ok());
     assert!(build(1025).is_err() && build(0).is_err() && build(usize::MAX).is_err());
+}
+
+/// One of each width in UTF-8, and the octets that are no UTF-8: each ill-formed subpart of
+/// section 3.9 is one code point, so `E2 82` is one and not two, and `ED A0 80` is three.
+const POINTS: [(&str, &[u8], usize); 8] = [
+    ("one octet", b"x", 1),
+    ("two octets", "\u{e9}".as_bytes(), 1),
+    ("three octets", "\u{20ac}".as_bytes(), 1),
+    ("four octets", "\u{1f600}".as_bytes(), 1),
+    ("a lead and one continuation", b"\xe2\x82", 1),
+    ("a four-octet lead and two", b"\xf0\x9f\x98", 1),
+    ("a lead outside Table 3-7", b"\xff", 1),
+    ("an encoded surrogate", b"\xed\xa0\x80", 3),
+];
+
+/// The limit, one under it and one over it, in code points of every width.
+#[test]
+fn a_length_counts_code_points_and_a_bad_subpart_is_one() {
+    const LIMIT: usize = 5;
+    let at_most = NumberGrammar::builder().max_length(LIMIT).build().unwrap();
+    let at_least = NumberGrammar::builder().min_length(LIMIT).build().unwrap();
+    let constraint = |refusal: Result<(), NumberError>| match refusal {
+        Err(NumberError::Constraint {
+            constraint, limit, ..
+        }) => Some((constraint, limit)),
+        _ => None,
+    };
+    for (name, point, size) in POINTS {
+        for count in [LIMIT - 1, LIMIT, LIMIT + 1] {
+            let text = point.repeat(count);
+            let points = count * size;
+            // A text of these characters is no number, so it is refused for its form unless its
+            // length is refused first.
+            let longer = constraint(at_most.parse(&text).map(drop));
+            let want =
+                (points > LIMIT).then_some((Constraint::MaxLength, Some(Limit::CodePoints(LIMIT))));
+            assert_eq!(longer, want, "{name} x {count}, at most {LIMIT}");
+            let shorter = constraint(at_least.parse(&text).map(drop));
+            let want =
+                (points < LIMIT).then_some((Constraint::MinLength, Some(Limit::CodePoints(LIMIT))));
+            assert_eq!(shorter, want, "{name} x {count}, at least {LIMIT}");
+            // A text in a larger one is a slice of it, counted alone.
+            let larger = [b"\xf0\x9f\x98\xff".as_slice(), &text, b"\xe2\x82"].concat();
+            let part = &larger[4..4 + text.len()];
+            assert_eq!(
+                constraint(at_most.parse(part).map(drop)),
+                longer,
+                "{name} x {count}, a part"
+            );
+        }
+    }
+}
+
+/// The defaults and the greatest, in code points, at four octets a code point.
+#[test]
+fn the_figures_are_code_points_at_four_octets_each() {
+    for most in [128, 1024] {
+        let grammar = if most == 128 {
+            NumberGrammar::JSON
+        } else {
+            wide(1024)
+        };
+        for (_, point, size) in POINTS {
+            let at = point.repeat(most / size);
+            assert!(
+                !matches!(grammar.parse(&at), Err(NumberError::Constraint { .. })),
+                "{most} of {point:?}"
+            );
+            let over = point.repeat(most / size + 1);
+            assert!(
+                matches!(grammar.parse(&over), Err(NumberError::Constraint { .. })),
+                "{} of {point:?}",
+                most + 1
+            );
+        }
+    }
+}
+
+/// A refusal holds nothing of the text: its message, its debug form and its source name none of the
+/// characters or digits of a text that every way to refuse is given. The digits are a value's,
+/// which a bound and a range refuse.
+#[test]
+fn a_refusal_holds_nothing_of_the_text() {
+    let wide = wide(12);
+    let short = NumberGrammar::builder().min_length(20).build().unwrap();
+    let finite = NumberParser::builder(wide).refuse_overflow(true);
+    let finite = finite.build().unwrap();
+    let integers = NumberParser::new(wide);
+    let bounded = |make: fn(NumberParserBuilder) -> NumberParserBuilder| {
+        let parser = make(NumberParser::builder(wide)).build().unwrap();
+        parser.parse::<i64>("7654321").unwrap_err()
+    };
+    let refusals = [
+        wide.parse("76QZX\u{e9}\u{20ac}\u{1f600}").unwrap_err(),
+        wide.parse("7654321QZX").unwrap_err(),
+        wide.parse("7654321e").unwrap_err(),
+        wide.parse(b"QZX\xed\xa0\x80").unwrap_err(),
+        wide.parse("7654321QZX\u{e9}\u{20ac}\u{1f600}").unwrap_err(),
+        short.parse("7654321").unwrap_err(),
+        wide.parse_rational("7654321/QZX").unwrap_err(),
+        wide.parse_complex("7654321+QZX").unwrap_err(),
+        wide.scan("QZX").unwrap_err(),
+        integers.parse::<i64>("7654321.5").unwrap_err(),
+        integers.parse::<i64>("7654321000000000000000").unwrap_err(),
+        finite.parse::<f64>("7654321e999").unwrap_err(),
+        integers.parse::<BigInt>("7654321e5000").unwrap_err(),
+        integers.parse::<BigDecimal>("-.inf").unwrap_err(),
+        bounded(|b| b.min(7654322)),
+        bounded(|b| b.exclusive_min(7654321)),
+        bounded(|b| b.max(7654320)),
+        bounded(|b| b.exclusive_max(7654321)),
+        bounded(|b| b.multiple_of(7654322)),
+    ];
+    for refusal in &refusals {
+        for held in [
+            refusal.to_string(),
+            format!("{refusal:?}"),
+            format!("{refusal:#?}"),
+        ] {
+            for text in [
+                "QZX",
+                "7654321",
+                "76543",
+                "\u{e9}",
+                "\u{20ac}",
+                "\u{1f600}",
+                "\u{fffd}",
+                "\\x",
+            ] {
+                assert!(!held.contains(text), "{held:?} holds {text:?}");
+            }
+        }
+        assert!(refusal.source().is_none());
+    }
 }
 
 #[test]
@@ -143,7 +283,7 @@ fn options_that_admit_nothing_make_no_grammar_or_parser() {
     let said = |refusal: BuildError| refusal.to_string();
     assert_eq!(
         grammar(0, 0).map_err(said),
-        Err("max_length is not 1 to 1024 UTF-8 bytes".into())
+        Err("max_length is not 1 to 1024 code points".into())
     );
     assert_eq!(
         grammar(9, 8).map_err(said),

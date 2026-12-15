@@ -69,23 +69,23 @@ fn the_port_answers_every_case() {
     );
     // The counts are of the commit that the suite is pinned to, so that none goes unasked unseen.
     let formats = [
-        ("binary32", 743),
-        ("binary64", 860),
+        ("binary32", 749),
+        ("binary64", 866),
         ("binary64-text", 3),
-        ("complex", 389),
-        ("decimal", 797),
-        ("hex-float", 701),
+        ("complex", 395),
+        ("decimal", 803),
+        ("hex-float", 707),
         ("hex-float32", 679),
-        ("int64", 728),
-        ("integer", 760),
-        ("number", 1658),
-        ("rational", 234),
+        ("int64", 734),
+        ("integer", 766),
+        ("number", 1664),
+        ("rational", 240),
         ("scan", 292),
     ];
     assert_eq!(run, BTreeMap::from(formats));
-    assert_eq!((suite.files, ran, skipped), (22, 7844, 7));
+    assert_eq!((suite.files, ran, skipped), (22, 7898, 7));
     assert_eq!(
-        octets, 725,
+        octets, 779,
         "the cases of octets are run, and none is skipped"
     );
     assert_eq!(unspeakable, 24, "the cases of a negative length");
