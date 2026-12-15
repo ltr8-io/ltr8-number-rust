@@ -103,8 +103,15 @@ impl fmt::Display for NumberError {
                 Reason::Character => write!(f, "the text has a wrong character at byte {index}"),
                 Reason::End => write!(f, "the text ends at byte {index}, before its number does"),
                 Reason::Decimal => write!(f, "the text is of no integer, from byte {index}"),
-                Reason::SpecialValue => f.write_str("the text is of a value the type has none for"),
-                Reason::Range => f.write_str("the value is past the range of the type"),
+                Reason::SpecialValue => {
+                    write!(
+                        f,
+                        "the text is of a value the type has none for, at byte {index}"
+                    )
+                }
+                Reason::Range => {
+                    write!(f, "the value at byte {index} is past the range of the type")
+                }
             },
             Self::Constraint { constraint, limit } => {
                 f.write_str(match limit {

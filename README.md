@@ -183,7 +183,8 @@ The library does not read a text past 1,024 code points, which takes a parser of
 limit bounds the work that a text and its value cost. A `max` bounds the value.
 
 A text past the limit is refused before any of it is read as a number, so it may be one or not. A
-text of more than four times the limit in bytes is refused unread; one of fewer is counted, in code
+text of at most the limit in bytes is not counted, since a code point is a byte or more; one of
+more than four times the limit in bytes is refused unread; one between is counted, in code
 points, as far as the limit and no further. Each maximal subpart of ill-formed UTF-8 counts one, so
 `E2 82` is one and `ED A0 80` is three, as ltr8-unicode-units counts them. It is a
 `Constraint`, and never the `Syntax` of a malformed text. `scan` holds no length, since it makes

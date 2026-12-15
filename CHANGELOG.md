@@ -12,9 +12,9 @@ What each version of `ltr8-number` changed. The versions are the project's, the 
 - Removed: `Limit::Bytes`. `Limit::CodePoints` takes its place, and a program that matched on it
   matches on the new name (ltr8-io/ltr8-number#41).
 - Added: the crate depends on `ltr8-unicode-units` 1.0, which needs `alloc`, as the crate does.
-- Changed: a refusal holds nothing of the text, as it did before; a test now holds every way to
-  refuse (ltr8-io/ltr8-number#45).
-
+- Changed: the messages of a `Reason::SpecialValue` and a `Reason::Range` refusal state the byte
+  index, as the others do: `the value at byte 0 is past the range of the type`
+  (ltr8-io/ltr8-number#45).
 - Added: a number's text read in full, against a grammar the caller sets, from the `number` of RFC
   8259 to wider forms other standards define. It gives the form as written, and the exact value as
   an `i64`, a `BigInt` or a `BigDecimal`, held to bounds and a step.

@@ -41,7 +41,7 @@ fn a_refusal_says_what_is_wrong() {
     assert_eq!(integer("12.5"), "the text is of no integer, from byte 2");
     assert_eq!(
         integer(".nan"),
-        "the text is of a value the type has none for"
+        "the text is of a value the type has none for, at byte 0"
     );
     assert_eq!(
         integer("1e128"),
@@ -55,7 +55,10 @@ fn a_refusal_says_what_is_wrong() {
         "the text is longer than max_length, 128 code points"
     );
     let range = plain.parse::<i64>("1e19").expect_err("a refusal");
-    assert_eq!(said(range), "the value is past the range of the type");
+    assert_eq!(
+        said(range),
+        "the value at byte 0 is past the range of the type"
+    );
     let short = NumberGrammar::builder()
         .min_length(3)
         .build()
