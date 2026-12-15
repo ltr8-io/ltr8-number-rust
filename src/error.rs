@@ -2,6 +2,8 @@ use core::error::Error;
 use core::fmt;
 
 /// Why a text is refused as no number of its grammar, or as none its type holds.
+///
+/// A minor version may add a reason; a caller that matches every reason keeps a default arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Reason {
@@ -19,6 +21,8 @@ pub enum Reason {
 }
 
 /// The option that a text or its value breaks.
+///
+/// A minor version may add a constraint; a caller that matches every one keeps a default arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Constraint {
