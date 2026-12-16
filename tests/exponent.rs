@@ -5,27 +5,39 @@ use std::time::{Duration, Instant};
 
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::BigInt;
-use ltr8_number::{Constraint, NumberError, NumberGrammar, NumberParser, Reason};
+use ltr8_number::{Constraint, Limit, NumberGrammar, NumberParser, NumberParserError, Reason};
 
 fn wide() -> NumberGrammar {
     let grammar = NumberGrammar::builder().allow_leading_point(true);
     grammar.max_length(1024).build().expect("a grammar")
 }
 
+/// What a read of a decimal refused: an option, or a limit.
+#[derive(Debug, PartialEq)]
+enum Refused {
+    Constraint(Constraint),
+    Limit(Limit),
+}
+
 /// What a read of a decimal gave: its unscaled digits and its scale, or the constraint refused.
-fn read(parser: &NumberParser, text: &str) -> Result<(String, i64), Constraint> {
+fn read(parser: &NumberParser, text: &str) -> Result<(String, i64), Refused> {
     match parser.parse::<BigDecimal>(text) {
         Ok(value) => {
             let (digits, scale) = value.into_bigint_and_scale();
             Ok((digits.to_string(), scale))
         }
-        Err(NumberError::Constraint {
-            constraint, limit, ..
+        Err(NumberParserError::Constraint { constraint, .. }) => {
+            Err(Refused::Constraint(constraint))
+        }
+        Err(NumberParserError::Limit {
+            limit,
+            bound,
+            index,
+            ..
         }) => {
-            if constraint == Constraint::Exponent {
-                assert_eq!(limit, None, "{text}: a rule of the format has no length");
-            }
-            Err(constraint)
+            assert_eq!(index, None, "{text}: a rule of the format has no position");
+            assert!([-6176, 6144].contains(&bound), "{text}");
+            Err(Refused::Limit(limit))
         }
         Err(other) => panic!("{text}: {other:?}"),
     }
@@ -63,7 +75,11 @@ fn each_end_and_one_past_it_of_either_sign() {
         &format!("{nines}e-6216"),
         &format!("{nines}e6106"),
     ] {
-        assert_eq!(read(&parser, text), Err(Constraint::Exponent), "{text}");
+        assert_eq!(
+            read(&parser, text),
+            Err(Refused::Limit(Limit::Exponent)),
+            "{text}"
+        );
     }
     // Subnormals are read: every finite decimal128 is.
     read_as("0.000000001e-6167", "1", 6176);
@@ -78,7 +94,10 @@ fn a_value_of_many_digits_written_out_is_read_at_the_default_length() {
         assert_eq!(read(&parser, text), Ok(("1".into(), scale)), "{text}");
     }
     assert_eq!(read(&parser, "1e-1000"), Ok(("1".into(), 1000)));
-    assert_eq!(read(&parser, "1e6145"), Err(Constraint::Exponent));
+    assert_eq!(
+        read(&parser, "1e6145"),
+        Err(Refused::Limit(Limit::Exponent))
+    );
 }
 
 #[test]
@@ -122,7 +141,11 @@ fn an_exponent_is_judged_from_the_text_and_costs_nothing() {
     let began = Instant::now();
     for _ in 0..2000 {
         for text in &texts {
-            assert_eq!(read(&parser, text), Err(Constraint::Exponent), "{text:.30}");
+            assert_eq!(
+                read(&parser, text),
+                Err(Refused::Limit(Limit::Exponent)),
+                "{text:.30}"
+            );
         }
     }
     let took = began.elapsed();
@@ -146,19 +169,49 @@ fn the_exponent_is_judged_after_the_length_and_before_the_bounds() {
         };
     let parser = bounded(|b| b.min(1).max(100).multiple_of(5));
     // A length refused is refused first, whatever it is.
-    assert_eq!(read(&parser, "1e100000000"), Err(Constraint::MaxLength));
-    assert_eq!(read(&parser, "1e"), Err(Constraint::MinLength));
+    assert_eq!(
+        read(&parser, "1e100000000"),
+        Err(Refused::Constraint(Constraint::MaxLength))
+    );
+    assert_eq!(
+        read(&parser, "1e"),
+        Err(Refused::Constraint(Constraint::MinLength))
+    );
     // The exponent is refused before the bounds and the step.
-    assert_eq!(read(&parser, "1e6145"), Err(Constraint::Exponent));
-    assert_eq!(read(&parser, "1e-6177"), Err(Constraint::Exponent));
-    assert_eq!(read(&parser, "9e-6176"), Err(Constraint::Min));
-    assert_eq!(read(&parser, "1e6144"), Err(Constraint::Max));
-    assert_eq!(read(&parser, "1.5e0"), Err(Constraint::MultipleOf));
+    assert_eq!(
+        read(&parser, "1e6145"),
+        Err(Refused::Limit(Limit::Exponent))
+    );
+    assert_eq!(
+        read(&parser, "1e-6177"),
+        Err(Refused::Limit(Limit::Exponent))
+    );
+    assert_eq!(
+        read(&parser, "9e-6176"),
+        Err(Refused::Constraint(Constraint::Min))
+    );
+    assert_eq!(
+        read(&parser, "1e6144"),
+        Err(Refused::Constraint(Constraint::Max))
+    );
+    assert_eq!(
+        read(&parser, "1.5e0"),
+        Err(Refused::Constraint(Constraint::MultipleOf))
+    );
     let parser = bounded(|b| b.min(10).multiple_of(5));
-    assert_eq!(read(&parser, "1e6145"), Err(Constraint::Exponent));
-    assert_eq!(read(&parser, "1e-6177"), Err(Constraint::Exponent));
+    assert_eq!(
+        read(&parser, "1e6145"),
+        Err(Refused::Limit(Limit::Exponent))
+    );
+    assert_eq!(
+        read(&parser, "1e-6177"),
+        Err(Refused::Limit(Limit::Exponent))
+    );
     // A zero has no exponent to refuse, and is under the bounds.
-    assert_eq!(read(&parser, "0e-9999"), Err(Constraint::Min));
+    assert_eq!(
+        read(&parser, "0e-9999"),
+        Err(Refused::Constraint(Constraint::Min))
+    );
 }
 
 /// A form reads as its text does, and a switch of the grammar changes nothing of the range.
@@ -184,7 +237,7 @@ fn an_integer_keeps_its_limit_on_its_digits() {
         assert!(
             matches!(
                 refusal,
-                NumberError::Constraint {
+                NumberParserError::Constraint {
                     constraint: Constraint::MaxLength,
                     ..
                 }
@@ -213,9 +266,10 @@ fn the_refusal_holds_nothing_of_the_text() {
         .expect_err("a refusal");
     assert!(matches!(
         refusal,
-        NumberError::Constraint {
-            constraint: Constraint::Exponent,
-            limit: None,
+        NumberParserError::Limit {
+            limit: Limit::Exponent,
+            bound: 6144,
+            index: None,
             ..
         }
     ));
@@ -236,7 +290,7 @@ fn the_form_is_judged_before_the_exponent() {
         assert!(
             matches!(
                 refusal,
-                NumberError::Syntax { reason: Reason::Character | Reason::End, index, .. }
+                NumberParserError::Syntax { reason: Reason::Character | Reason::End, index, .. }
                     if index == at
             ),
             "{text}: {refusal:?}"

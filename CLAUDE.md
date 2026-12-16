@@ -123,8 +123,8 @@ Each is easy to break silently; the test that holds it is named.
   `an_exponent_is_judged_from_the_text_and_costs_nothing`).
 - **An exact decimal's size is its exponent, and an integer's is its digits written out.** A
   `BigDecimal` read holds the power of ten of a non-zero value's leading digit to decimal128's,
-  subnormals included, -6,176 to 6,144, as `Constraint::Exponent`, which no option moves and which
-  has no `limit`. It is judged from the text's digits and exponent before the value is made, after
+  subnormals included, -6,176 to 6,144, as `Limit::Exponent`, which no option moves and which
+  has no index. It is judged from the text's digits and exponent before the value is made, after
   the length and before the bounds. A zero is read whatever its exponent, with a scale of 0 to
   6,176, since `bigdecimal` writes out the zeros of a zero (`tests/exponent.rs`, and
   `a_decimal_is_held_to_decimal128s_exponent` in `tests/values.rs`). A `BigInt` read keeps the

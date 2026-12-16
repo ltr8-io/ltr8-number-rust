@@ -6,7 +6,7 @@
 //! - [`NumberParser`] reads a text to a value, an [`i64`], an [`f64`], an [`f32`], a
 //!   [`BigInt`](bigdecimal::num_bigint::BigInt) or a [`BigDecimal`](bigdecimal::BigDecimal), and
 //!   holds it to bounds.
-//! - [`NumberError`] says why a text is refused, and where.
+//! - [`NumberParserError`] says why a text is refused, and where.
 //!
 //! ```
 //! use ltr8_number::{NumberGrammar, NumberParser, bigdecimal::BigDecimal};
@@ -45,7 +45,7 @@ mod rounding;
 mod scanner;
 mod write;
 
-pub use error::{BuildError, Constraint, Limit, NumberError, Reason};
+pub use error::{BuildError, Constraint, Limit, NumberParserError, Reason};
 pub use forms::{
     BasedIntegerForm, ComplexForm, FloatForm, IntegerForm, NumberForm, RationalForm, Sign,
     SpecialValue, SpecialValueForm,

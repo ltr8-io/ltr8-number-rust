@@ -290,3 +290,41 @@ fn string(value: Value) -> Result<String, String> {
         other => Err(format!("{other} is no string")),
     }
 }
+
+/// The refusals that the README's `## The limits` lists: the first cell of each row of its table
+/// of limits, and none of its table of the ceilings of `max_length`, which are constraints. A
+/// refusal case that states one of them passes only if the port's refusal is of its limit kind.
+pub fn limits_of(contract: &str) -> BTreeSet<String> {
+    let mut limits = BTreeSet::new();
+    let mut in_section = false;
+    let mut listing = false;
+    let mut header = true;
+    for line in contract.lines() {
+        if line.starts_with("## ") {
+            in_section = line == "## The limits";
+            listing = false;
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if !line.starts_with('|') {
+            listing = false;
+            header = true;
+            continue;
+        }
+        let first = line
+            .trim_start_matches('|')
+            .split('|')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if header {
+            header = false;
+            listing = !first.starts_with("`max_length`");
+        } else if listing && !first.starts_with('-') && !first.starts_with(':') {
+            limits.insert(first.trim_matches('`').to_owned());
+        }
+    }
+    limits
+}

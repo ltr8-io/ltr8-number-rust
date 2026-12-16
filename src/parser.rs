@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 use bigdecimal::BigDecimal;
 use bigdecimal::num_bigint::{BigInt, BigUint, Sign as BigSign};
 
-use crate::error::{BuildError, Constraint, NumberError};
+use crate::error::{BuildError, Constraint, NumberParserError};
 use crate::exact::{BOUND_DIGITS, BOUND_EXPONENT, Exact, ExactBinary};
 use crate::forms::{BasedIntegerForm, NumberForm, SpecialValue, SpecialValueForm};
 use crate::grammar::NumberGrammar;
@@ -18,16 +18,16 @@ use crate::rounding::Float;
 /// `0.30000000000000004` is above a `max` of three tenths, though an `f64` holds the two alike.
 ///
 /// ```
-/// use ltr8_number::{Constraint, NumberError, NumberGrammar, NumberParser, Reason};
+/// use ltr8_number::{Constraint, NumberParserError, NumberGrammar, NumberParser, Reason};
 ///
 /// let percent = NumberParser::builder(NumberGrammar::JSON).min(0).max(100).build()?;
 /// assert_eq!(percent.parse::<i64>("42"), Ok(42));
 /// match percent.parse::<i64>("101") {
-///     Err(NumberError::Constraint { constraint, .. }) => assert_eq!(constraint, Constraint::Max),
+///     Err(NumberParserError::Constraint { constraint, .. }) => assert_eq!(constraint, Constraint::Max),
 ///     other => panic!("{other:?}"),
 /// }
 /// match percent.parse::<i64>("4x") {
-///     Err(NumberError::Syntax { reason, index, .. }) => {
+///     Err(NumberParserError::Syntax { reason, index, .. }) => {
 ///         assert_eq!((reason, index), (Reason::Character, 1));
 ///     }
 ///     other => panic!("{other:?}"),
@@ -81,12 +81,12 @@ impl NumberParser {
     /// A `BigDecimal` is refused where the power of ten of its leading digit is outside IEEE 754
     /// decimal128's, subnormals included: it is read from -6,176 to 6,144, so `1e6144` and
     /// `1e-6176` are read and `1e6145` and `1e-6177` are refused as
-    /// [`Constraint::Exponent`](crate::Constraint::Exponent). A zero is read whatever its exponent,
+    /// [`Limit::Exponent`](crate::Limit::Exponent). A zero is read whatever its exponent,
     /// with a scale of 0 to 6,176: `0e9` is read as 0, and `0e-9999` has a scale of 6,176.
     pub fn parse<T: FromNumber>(
         &self,
         text: &(impl AsRef<[u8]> + ?Sized),
-    ) -> Result<T, NumberError> {
+    ) -> Result<T, NumberParserError> {
         let text = text.as_ref();
         let form = self.grammar.parse_bytes(text)?;
         let with = With {
@@ -108,7 +108,10 @@ impl NumberParser {
     ///
     /// It is no number, so [`parse`](Self::parse) refuses one. It is rounded as `parse` rounds, and
     /// held to the same options.
-    pub fn parse_hex_float(&self, text: &(impl AsRef<[u8]> + ?Sized)) -> Result<f64, NumberError> {
+    pub fn parse_hex_float(
+        &self,
+        text: &(impl AsRef<[u8]> + ?Sized),
+    ) -> Result<f64, NumberParserError> {
         self.hex_float(text.as_ref())
     }
 
@@ -118,11 +121,11 @@ impl NumberParser {
     pub fn parse_hex_float32(
         &self,
         text: &(impl AsRef<[u8]> + ?Sized),
-    ) -> Result<f32, NumberError> {
+    ) -> Result<f32, NumberParserError> {
         self.hex_float(text.as_ref())
     }
 
-    fn hex_float<F: Float>(&self, text: &[u8]) -> Result<F, NumberError> {
+    fn hex_float<F: Float>(&self, text: &[u8]) -> Result<F, NumberParserError> {
         let form = self.grammar.parse_hex_float(text)?;
         let value = read::check_overflow(form.to_float(), self.refuse_overflow)?;
         self.judge(|| self.broken(&form.exact()))?;
@@ -130,12 +133,12 @@ impl NumberParser {
     }
 
     /// Holds a value to the bounds and the step, once its type has taken it.
-    fn judge(&self, broken: impl FnOnce() -> Option<Constraint>) -> Result<(), NumberError> {
+    fn judge(&self, broken: impl FnOnce() -> Option<Constraint>) -> Result<(), NumberParserError> {
         if self.lower.is_none() && self.upper.is_none() && self.step.is_none() {
             return Ok(());
         }
         match broken() {
-            Some(constraint) => Err(NumberError::value(constraint)),
+            Some(constraint) => Err(NumberParserError::value(constraint)),
             None => Ok(()),
         }
     }

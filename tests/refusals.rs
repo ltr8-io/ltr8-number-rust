@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::{BigInt, Sign};
 use ltr8_number::{
-    BuildError, Constraint, Limit, NumberError, NumberGrammar, NumberParser, NumberParserBuilder,
-    Reason,
+    BuildError, Constraint, Limit, NumberGrammar, NumberParser, NumberParserBuilder,
+    NumberParserError, Reason,
 };
 use random::Random;
 
@@ -31,7 +31,7 @@ fn wide(max_length: usize) -> NumberGrammar {
 fn a_refusal_says_what_is_wrong() {
     let parser = NumberParser::builder(wide(128)).allow_integral_decimals(true);
     let plain = parser.clone().build().expect("a parser");
-    let said = |refusal: NumberError| refusal.to_string();
+    let said = |refusal: NumberParserError| refusal.to_string();
     let integer = |text: &str| said(plain.parse::<BigInt>(text).expect_err("a refusal"));
     assert_eq!(integer("1x"), "the text has a wrong character at byte 1");
     assert_eq!(
@@ -99,13 +99,16 @@ fn a_refusal_says_what_is_wrong() {
 #[test]
 fn a_length_is_128_code_points_by_default_and_1024_at_most() {
     let limit = |refusal| match refusal {
-        NumberError::Constraint {
-            constraint, limit, ..
-        } => (constraint, limit),
+        NumberParserError::Constraint {
+            constraint,
+            bound,
+            digits,
+            ..
+        } => (constraint, bound, digits),
         other => panic!("{other:?}"),
     };
     for (grammar, most) in [(NumberGrammar::JSON, 128), (wide(1024), 1024)] {
-        let code_points = (Constraint::MaxLength, Some(Limit::CodePoints(most)));
+        let code_points = (Constraint::MaxLength, Some(most), false);
         assert!(grammar.parse(&"1".repeat(most)).is_ok());
         assert_eq!(
             grammar.parse(&"1".repeat(most + 1)).map_err(limit),
@@ -119,12 +122,12 @@ fn a_length_is_128_code_points_by_default_and_1024_at_most() {
         let euros = "\u{20ac}".repeat(most);
         assert!(!matches!(
             grammar.parse(&euros),
-            Err(NumberError::Constraint { .. })
+            Err(NumberParserError::Constraint { .. })
         ));
         let euros = "\u{20ac}".repeat(most + 1);
         assert_eq!(grammar.parse(&euros).map_err(limit), Err(code_points));
 
-        let digits = (Constraint::MaxLength, Some(Limit::Digits(most)));
+        let digits = (Constraint::MaxLength, Some(most), true);
         let parser = NumberParser::builder(grammar).allow_integral_decimals(true);
         let parser = parser.build().expect("a parser");
         assert!(parser.parse::<BigInt>(&format!("1e{}", most - 1)).is_ok());
@@ -159,10 +162,13 @@ fn a_length_counts_code_points_and_a_bad_subpart_is_one() {
     const LIMIT: usize = 5;
     let at_most = NumberGrammar::builder().max_length(LIMIT).build().unwrap();
     let at_least = NumberGrammar::builder().min_length(LIMIT).build().unwrap();
-    let constraint = |refusal: Result<(), NumberError>| match refusal {
-        Err(NumberError::Constraint {
-            constraint, limit, ..
-        }) => Some((constraint, limit)),
+    let constraint = |refusal: Result<(), NumberParserError>| match refusal {
+        Err(NumberParserError::Constraint {
+            constraint,
+            bound,
+            digits,
+            ..
+        }) => Some((constraint, bound, digits)),
         _ => None,
     };
     for (name, point, size) in POINTS {
@@ -172,12 +178,10 @@ fn a_length_counts_code_points_and_a_bad_subpart_is_one() {
             // A text of these characters is no number, so it is refused for its form unless its
             // length is refused first.
             let longer = constraint(at_most.parse(&text).map(drop));
-            let want =
-                (points > LIMIT).then_some((Constraint::MaxLength, Some(Limit::CodePoints(LIMIT))));
+            let want = (points > LIMIT).then_some((Constraint::MaxLength, Some(LIMIT), false));
             assert_eq!(longer, want, "{name} x {count}, at most {LIMIT}");
             let shorter = constraint(at_least.parse(&text).map(drop));
-            let want =
-                (points < LIMIT).then_some((Constraint::MinLength, Some(Limit::CodePoints(LIMIT))));
+            let want = (points < LIMIT).then_some((Constraint::MinLength, Some(LIMIT), false));
             assert_eq!(shorter, want, "{name} x {count}, at least {LIMIT}");
             // A text in a larger one is a slice of it, counted alone.
             let larger = [b"\xf0\x9f\x98\xff".as_slice(), &text, b"\xe2\x82"].concat();
@@ -203,12 +207,18 @@ fn the_figures_are_code_points_at_four_octets_each() {
         for (_, point, size) in POINTS {
             let at = point.repeat(most / size);
             assert!(
-                !matches!(grammar.parse(&at), Err(NumberError::Constraint { .. })),
+                !matches!(
+                    grammar.parse(&at),
+                    Err(NumberParserError::Constraint { .. })
+                ),
                 "{most} of {point:?}"
             );
             let over = point.repeat(most / size + 1);
             assert!(
-                matches!(grammar.parse(&over), Err(NumberError::Constraint { .. })),
+                matches!(
+                    grammar.parse(&over),
+                    Err(NumberParserError::Constraint { .. })
+                ),
                 "{} of {point:?}",
                 most + 1
             );
@@ -364,7 +374,7 @@ fn the_types_cross_threads() {
     crosses::<NumberGrammar>();
     crosses::<NumberParser>();
     fn is_error<T: Error + Send + Sync + 'static>() {}
-    is_error::<NumberError>();
+    is_error::<NumberParserError>();
     is_error::<BuildError>();
 }
 
@@ -390,7 +400,7 @@ fn ask_all(grammar: &NumberGrammar, parsers: &[NumberParser], text: &[u8]) {
             parser.parse::<BigDecimal>(text).err(),
         ];
         for refusal in refusals.into_iter().flatten() {
-            if let NumberError::Syntax { index, .. } = refusal {
+            if let NumberParserError::Syntax { index, .. } = refusal {
                 assert!(index <= text.len());
             }
         }
@@ -591,7 +601,7 @@ fn bytes_that_are_no_text_are_wrong_characters() {
         let wrong = NumberGrammar::JSON.parse(text).expect_err("a refusal");
         assert!(matches!(
             wrong,
-            NumberError::Syntax { reason: Reason::Character, index, .. } if index == at
+            NumberParserError::Syntax { reason: Reason::Character, index, .. } if index == at
         ));
         assert_eq!(parser.parse::<f64>(text), Err(wrong.clone()));
         assert_eq!(parser.parse::<BigInt>(text), Err(wrong));
@@ -599,7 +609,7 @@ fn bytes_that_are_no_text_are_wrong_characters() {
     let long = [b"\xed\xa0\x80".repeat(42), b"123".to_vec()].concat();
     assert!(matches!(
         parser.parse::<f64>(&long),
-        Err(NumberError::Constraint {
+        Err(NumberParserError::Constraint {
             constraint: Constraint::MaxLength,
             ..
         })
@@ -611,14 +621,22 @@ fn the_order_of_refusals_is_length_form_type_value() {
     let parser = NumberParser::builder(NumberGrammar::JSON).min(10).build();
     let parser = parser.expect("a parser");
     let reason = |text: &str| match parser.parse::<i64>(text) {
-        Err(NumberError::Syntax { reason, .. }) => Ok(reason),
-        Err(NumberError::Constraint { constraint, .. }) => Err(constraint),
+        Err(NumberParserError::Syntax { reason, .. }) => Ok(Ok(reason)),
+        Err(NumberParserError::Constraint { constraint, .. }) => Err(constraint),
+        Err(NumberParserError::Limit { limit, bound, .. }) => Ok(Err((limit, bound))),
         other => panic!("{other:?}"),
     };
     assert_eq!(reason(&"x".repeat(129)), Err(Constraint::MaxLength));
-    assert_eq!(reason("1x"), Ok(Reason::Character));
-    assert_eq!(reason("1.5"), Ok(Reason::Decimal));
-    assert_eq!(reason("-9223372036854775809"), Ok(Reason::Range));
+    assert_eq!(reason("1x"), Ok(Ok(Reason::Character)));
+    assert_eq!(reason("1.5"), Ok(Ok(Reason::Decimal)));
+    assert_eq!(
+        reason("-9223372036854775809"),
+        Ok(Err((Limit::Range, i64::MIN)))
+    );
+    assert_eq!(
+        reason("9223372036854775808"),
+        Ok(Err((Limit::Range, i64::MAX)))
+    );
     assert_eq!(reason("9"), Err(Constraint::Min));
 
     let build = |refuse| {
@@ -628,16 +646,16 @@ fn the_order_of_refusals_is_length_form_type_value() {
     let range = build(true).parse::<f32>("1e39").expect_err("a refusal");
     assert!(matches!(
         range,
-        NumberError::Syntax {
-            reason: Reason::Range,
-            index: 0,
+        NumberParserError::Constraint {
+            constraint: Constraint::RefuseOverflow,
+            bound: None,
             ..
         }
     ));
     let max = build(false).parse::<f32>("1e39").expect_err("a refusal");
     assert!(matches!(
         max,
-        NumberError::Constraint {
+        NumberParserError::Constraint {
             constraint: Constraint::Max,
             ..
         }

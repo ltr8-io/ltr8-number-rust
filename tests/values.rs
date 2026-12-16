@@ -8,7 +8,7 @@ use std::str::FromStr;
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::BigInt;
 use ltr8_number::{
-    Constraint, FromNumber, NumberError, NumberForm, NumberGrammar, NumberParser, Reason,
+    Constraint, FromNumber, NumberForm, NumberGrammar, NumberParser, NumberParserError, Reason,
     float_text,
 };
 use random::Random;
@@ -117,7 +117,7 @@ fn a_based_integer_is_its_value_in_every_type() {
             (exact.clone(), 0),
             "{text}"
         );
-        let range = refused(Reason::Range, 0);
+        let range = limited(0);
         match i64::try_from(&exact) {
             Ok(value) => assert_eq!(parser.parse::<i64>(&text), Ok(value), "{text}"),
             Err(_) => assert_eq!(said(parser.parse::<i64>(&text)), range, "{text}"),
@@ -140,16 +140,22 @@ fn a_based_integer_is_its_value_in_every_type() {
 
 type Said<T> = Result<T, (Option<Reason>, Option<Constraint>, usize)>;
 
-fn said<T>(read: Result<T, NumberError>) -> Said<T> {
+fn said<T>(read: Result<T, NumberParserError>) -> Said<T> {
     read.map_err(|refusal| match refusal {
-        NumberError::Syntax { reason, index, .. } => (Some(reason), None, index),
-        NumberError::Constraint { constraint, .. } => (None, Some(constraint), 0),
+        NumberParserError::Syntax { reason, index, .. } => (Some(reason), None, index),
+        NumberParserError::Constraint { constraint, .. } => (None, Some(constraint), 0),
+        NumberParserError::Limit { index, .. } => (None, None, index.unwrap_or(0)),
         other => panic!("{other:?}"),
     })
 }
 
 fn refused<T>(reason: Reason, index: usize) -> Said<T> {
     Err((Some(reason), None, index))
+}
+
+/// A text past a limit, which is neither a reason nor a constraint.
+fn limited<T>(index: usize) -> Said<T> {
+    Err((None, None, index))
 }
 
 fn broken<T>(constraint: Constraint) -> Said<T> {
@@ -336,7 +342,7 @@ fn a_decimal_is_held_to_decimal128s_exponent() {
             assert_eq!(answer, exact.into_bigint_and_scale(), "{text}");
             read += 1;
         } else {
-            assert_eq!(said(answer), broken(Constraint::Exponent), "{text}");
+            assert_eq!(said(answer), limited(0), "{text}");
             refused += 1;
         }
     }
@@ -515,7 +521,7 @@ fn an_overflow_is_an_infinity_until_it_is_refused() {
                 let nearest = if past { infinity[at] } else { greatest[at] };
                 assert_eq!(parser(false).parse::<F>(&text), Ok(nearest), "{text}");
                 let refused = if past {
-                    refused(Reason::Range, 0)
+                    broken(Constraint::RefuseOverflow)
                 } else {
                     Ok(nearest)
                 };
@@ -542,9 +548,9 @@ fn an_overflow_is_an_infinity_until_it_is_refused() {
     let refusing = NumberParser::builder(wide()).refuse_overflow(true);
     let refusing = refusing.build().expect("a parser");
     let double = said(refusing.parse_hex_float("0x1p1024"));
-    assert_eq!(double, refused(Reason::Range, 0));
+    assert_eq!(double, broken(Constraint::RefuseOverflow));
     let single = said(refusing.parse_hex_float32("-0x1p128"));
-    assert_eq!(single, refused(Reason::Range, 0));
+    assert_eq!(single, broken(Constraint::RefuseOverflow));
     assert_eq!(refusing.parse_hex_float("0x1p128"), Ok(2f64.powi(128)));
     let decimal = |text: &str| BigDecimal::from_str(text).expect("a decimal");
     let bounded = |max| NumberParser::builder(wide()).max(max).build();
