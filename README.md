@@ -146,11 +146,11 @@ of three kinds:
 | `Decimal` | a decimal read to an integer |
 | `SpecialValue` | `.nan` or an infinity read to a type that has none |
 
-A grammar refuses with the first two kinds only. With `refuse_overflow`, a finite text that rounds to
-an infinity is refused as the constraint `RefuseOverflow`, with no bound. A minor version may add a
-kind, a reason, a limit or a constraint, and a
-member to `NumberForm`; a caller that matches every one keeps a default arm. A refusal holds nothing
-of the text, so it is safe to log. To ask only whether a text is a number, `.is_ok()` answers.
+A grammar refuses with the first two kinds only. With `refuse_overflow`, a finite text that rounds
+to an infinity is refused as the constraint `RefuseOverflow`, with no bound. A minor version may add
+a kind, a reason, a limit or a constraint, and a member to `NumberForm`; a caller that matches every
+one keeps a default arm. A refusal holds nothing of the text, so it is safe to log. To ask only
+whether a text is a number, `.is_ok()` answers.
 
 With `allow_integral_decimals`, a decimal whose value is an integer, `1.0` or `1e3`, is read to one.
 Options that make no grammar or no parser, such as a `min` above the `max`, are a `BuildError` when
@@ -186,7 +186,7 @@ grammar takes a longer text, up to 1,024:
 
 ```rust
 use ltr8_number::bigdecimal::num_bigint::BigInt;
-use ltr8_number::{Constraint, NumberParserError, NumberGrammar, NumberParser};
+use ltr8_number::{Constraint, NumberGrammar, NumberParser, NumberParserError};
 
 let digits = "9".repeat(617);
 let long = NumberGrammar::builder().max_length(1000).build().unwrap();

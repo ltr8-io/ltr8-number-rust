@@ -18,12 +18,14 @@ use crate::rounding::Float;
 /// `0.30000000000000004` is above a `max` of three tenths, though an `f64` holds the two alike.
 ///
 /// ```
-/// use ltr8_number::{Constraint, NumberParserError, NumberGrammar, NumberParser, Reason};
+/// use ltr8_number::{Constraint, NumberGrammar, NumberParser, NumberParserError, Reason};
 ///
 /// let percent = NumberParser::builder(NumberGrammar::JSON).min(0).max(100).build()?;
 /// assert_eq!(percent.parse::<i64>("42"), Ok(42));
 /// match percent.parse::<i64>("101") {
-///     Err(NumberParserError::Constraint { constraint, .. }) => assert_eq!(constraint, Constraint::Max),
+///     Err(NumberParserError::Constraint { constraint, .. }) => {
+///         assert_eq!(constraint, Constraint::Max)
+///     }
 ///     other => panic!("{other:?}"),
 /// }
 /// match percent.parse::<i64>("4x") {

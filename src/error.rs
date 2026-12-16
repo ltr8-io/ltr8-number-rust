@@ -51,17 +51,17 @@ pub enum Constraint {
 pub enum Limit {
     /// An integer past an `i64`. The bound is `i64::MIN` or `i64::MAX`, the one it passed.
     Range,
-    /// A `BigDecimal` whose leading digit's power of ten is outside IEEE 754 decimal128's, -6,176 to
-    /// 6,144, subnormals included. The bound is -6,176 or 6,144, the one it passed. It has no
+    /// A `BigDecimal` whose leading digit's power of ten is outside IEEE 754 decimal128's, -6,176
+    /// to 6,144, subnormals included. The bound is -6,176 or 6,144, the one it passed. It has no
     /// index. It is judged after `max_length` and before `min`.
     Exponent,
 }
 
-/// Every refusal of a parse: a text that is no number, an option that refuses it, or a limit that it
-/// passes.
+/// Every refusal of a parse: a text that is no number, an option that refuses it, or a limit that
+/// it passes.
 ///
-/// It holds nothing of the text, so it is safe to log. A minor version may add a kind; a caller that
-/// matches every one keeps a default arm.
+/// It holds nothing of the text, so it is safe to log. A minor version may add a kind; a caller
+/// that matches every one keeps a default arm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NumberParserError {
