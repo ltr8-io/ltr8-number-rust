@@ -119,12 +119,20 @@ Each is easy to break silently; the test that holds it is named.
   read but `scan` (`tests/refusals.rs`, which holds the figures `README.md` states).
 - **No read does work in proportion to an exponent.** A value is compared and its step judged on
   its digits and its power of ten, in `src/exact.rs`, and not by `BigDecimal`, some of whose
-  operations write out the zeros (`no_text_runs_long`).
-- **An exact value has at most the grammar's `max_length` digits written out**, so that what
-  `bigdecimal` does with it is quick too. The digits are counted before the value is made, and a
-  form holds the limit of the grammar that read it
-  (`a_decimal_is_held_to_the_digits_it_is_written_out_in`, `no_value_is_slow_to_compute_with`). A
-  zero is read with no exponent above zero, since `bigdecimal` writes out the zeros of a zero.
+  operations write out the zeros (`no_text_runs_long`,
+  `an_exponent_is_judged_from_the_text_and_costs_nothing`).
+- **An exact decimal's size is its exponent, and an integer's is its digits written out.** A
+  `BigDecimal` read holds the power of ten of a non-zero value's leading digit to decimal128's,
+  subnormals included, -6,176 to 6,144, as `Constraint::Exponent`, which no option moves and which
+  has no `limit`. It is judged from the text's digits and exponent before the value is made, after
+  the length and before the bounds. A zero is read whatever its exponent, with a scale of 0 to
+  6,176, since `bigdecimal` writes out the zeros of a zero (`tests/exponent.rs`, and
+  `a_decimal_is_held_to_decimal128s_exponent` in `tests/values.rs`). A `BigInt` read keeps the
+  grammar's `max_length` on its digits written out, counted before the value is made, and a form
+  holds the limit of the grammar that read it for that
+  (`a_length_is_128_code_points_by_default_and_1024_at_most`,
+  `an_integer_keeps_its_limit_on_its_digits`). The widest values read are quick to compute with
+  (`no_value_is_slow_to_compute_with`).
 - **No text panics** (`no_text_panics`). Each `expect` in `src/` says what makes it so.
 - **A bound and a step judge the exact value of the text**, never the float it rounds to, so every
   read agrees (`a_bound_and_a_step_judge_the_exact_value`,

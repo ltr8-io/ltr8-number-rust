@@ -28,8 +28,14 @@ pub enum Reason {
 pub enum Constraint {
     /// The text is shorter than `min_length`.
     MinLength,
-    /// The text is longer than `max_length`, or its exact value written out is.
+    /// The text is longer than `max_length`, or the integer it names, written out, is.
     MaxLength,
+    /// A `BigDecimal` read: the value is not zero, and the power of ten of its leading digit is
+    /// outside IEEE 754 decimal128's, subnormals included, -6,176 to 6,144.
+    ///
+    /// It is a limit of the library that no option sets. It is judged after `max_length` and before
+    /// `min`.
+    Exponent,
     /// The value is below `min`.
     Min,
     /// The value is not above `exclusive_min`.
@@ -48,7 +54,7 @@ pub enum Constraint {
 pub enum Limit {
     /// The code points of the text, each maximal subpart of ill-formed UTF-8 counting one.
     CodePoints(usize),
-    /// The digits of an exact value written out, those that an exponent adds among them.
+    /// The digits of an integer's value written out, those that an exponent adds among them.
     Digits(usize),
 }
 
@@ -121,6 +127,7 @@ impl fmt::Display for NumberError {
                 f.write_str(match constraint {
                     Constraint::MinLength => "shorter than min_length",
                     Constraint::MaxLength => "longer than max_length",
+                    Constraint::Exponent => "outside decimal128's exponent range, -6176 to 6144",
                     Constraint::Min => "below min",
                     Constraint::ExclusiveMin => "not above exclusive_min",
                     Constraint::Max => "above max",

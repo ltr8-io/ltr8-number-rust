@@ -296,50 +296,48 @@ fn a_based_integer_is_judged_as_the_integer_it_is() {
     );
 }
 
-/// The digits are counted here in the value written out, which the library never does.
+/// The exponent of the leading digit is worked out here from the value `bigdecimal` makes of the
+/// text, which the library never does: it judges the text before a value is made.
 #[test]
-fn a_decimal_is_held_to_the_digits_it_is_written_out_in() {
+fn a_decimal_is_held_to_decimal128s_exponent() {
     let mut random = Random(10);
     let (mut read, mut refused) = (0, 0);
+    let grammar = NumberGrammar::builder().allow_leading_point(true);
+    let grammar = grammar.build().expect("a grammar");
+    let parser = NumberParser::new(grammar);
     for _ in 0..40_000 {
-        let most = 1 + random.below(40);
-        let grammar = NumberGrammar::builder()
-            .max_length(most)
-            .allow_leading_point(true);
-        let grammar = grammar.build().expect("a grammar");
         let length = 1 + random.below(6);
         let written = digits(&mut random, 10, length);
         let written = random.one_of(&["", "0.", "0.00", "."]).to_owned() + &written;
-        let text = format!("{written}e{}", random.below(60) as i64 - 30);
+        // Mostly near the ends, where a refusal turns to a read.
+        let exponent = match random.below(3) {
+            0 => random.below(60) as i64 - 30,
+            1 => 6144 - 6 + random.below(12) as i64 - length as i64,
+            _ => -6176 + 6 - random.below(12) as i64,
+        };
+        let text = format!("{written}e{exponent}");
         let Ok(form) = grammar.parse(&text) else {
             continue;
         };
-
         let exact = BigDecimal::from_str(&text).expect("a decimal");
         let (unscaled, scale) = exact.as_bigint_and_scale();
-        let zero = *unscaled == BigInt::from(0);
-        // A zero is written out as one, whatever is above it.
-        let exact = if zero {
-            BigDecimal::new(0.into(), scale.max(0))
-        } else {
-            exact.clone()
-        };
-        let plain = exact.to_plain_string();
-        let count = plain.bytes().filter(u8::is_ascii_digit).count();
-
-        let answer = NumberParser::new(grammar).parse::<BigDecimal>(&text);
+        let answer = parser.parse::<BigDecimal>(&text);
         assert_eq!(form.to::<BigDecimal>(), answer, "{text}");
-        if count > most {
-            assert_eq!(
-                said(answer),
-                broken(Constraint::MaxLength),
-                "{text} in {most}"
-            );
-            refused += 1;
-        } else {
-            let answer = answer.expect(&text).into_bigint_and_scale();
-            assert_eq!(answer, exact.into_bigint_and_scale(), "{text} in {most}");
+        if *unscaled == BigInt::from(0) {
+            // A zero keeps its places, none above 0, and none below decimal128's.
+            let kept = answer.expect(&text).into_bigint_and_scale();
+            assert_eq!(kept, (BigInt::from(0), scale.clamp(0, 6176)), "{text}");
             read += 1;
+            continue;
+        }
+        let leading = unscaled.magnitude().to_string().len() as i64 - 1 - scale;
+        if (-6176..=6144).contains(&leading) {
+            let answer = answer.expect(&text).into_bigint_and_scale();
+            assert_eq!(answer, exact.into_bigint_and_scale(), "{text}");
+            read += 1;
+        } else {
+            assert_eq!(said(answer), broken(Constraint::Exponent), "{text}");
+            refused += 1;
         }
     }
     println!("{read} read, {refused} refused");
@@ -358,10 +356,7 @@ fn a_form_is_what_is_written_and_no_more() {
         hasher.finish()
     };
     assert_eq!(hash(&by_json), hash(&by_wide));
-    assert_eq!(
-        said(by_json.to::<BigDecimal>()),
-        broken(Constraint::MaxLength)
-    );
+    assert_eq!(by_json.to::<BigDecimal>(), by_wide.to::<BigDecimal>());
     assert!(by_wide.to::<BigDecimal>().is_ok());
 }
 

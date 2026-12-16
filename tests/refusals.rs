@@ -47,8 +47,14 @@ fn a_refusal_says_what_is_wrong() {
         integer("1e128"),
         "the value is longer than max_length, 128 digits written out"
     );
-    let decimal = plain.parse::<BigDecimal>("1e-128").expect_err("a refusal");
-    assert_eq!(said(decimal), integer("1e128"));
+    assert!(plain.parse::<BigDecimal>("1e-128").is_ok());
+    for text in ["1e6145", "-1e-6177", "1e1000000000"] {
+        let decimal = plain.parse::<BigDecimal>(text).expect_err("a refusal");
+        assert_eq!(
+            said(decimal),
+            "the value is outside decimal128's exponent range, -6176 to 6144"
+        );
+    }
     let long = "1".repeat(129);
     assert_eq!(
         integer(&long),
@@ -124,16 +130,9 @@ fn a_length_is_128_code_points_by_default_and_1024_at_most() {
         assert!(parser.parse::<BigInt>(&format!("1e{}", most - 1)).is_ok());
         let longer = parser.parse::<BigInt>(&format!("1e{most}"));
         assert_eq!(longer.map_err(limit), Err(digits));
-        for (fits, longer) in [(most - 1, most), (most - 2, usize::MAX)] {
-            for sign in ["", "-"] {
-                assert!(
-                    parser
-                        .parse::<BigDecimal>(&format!("1e{sign}{fits}"))
-                        .is_ok()
-                );
-                let longer = parser.parse::<BigDecimal>(&format!("1e{sign}{longer}"));
-                assert_eq!(longer.map_err(limit), Err(digits));
-            }
+        // A decimal is held to its exponent and not to its digits written out.
+        for text in [format!("1e{most}"), format!("1e-{most}")] {
+            assert!(parser.parse::<BigDecimal>(&text).is_ok());
         }
     }
     let build = |code_points| NumberGrammar::builder().max_length(code_points).build();
@@ -477,6 +476,12 @@ fn no_text_runs_long() {
         "-1e-2147483647".into(),
         "1e700000000".into(),
         "0e700000000".into(),
+        "1e6144".into(),
+        "9e6144".into(),
+        "9e-6176".into(),
+        "1e-6177".into(),
+        "0e-6177".into(),
+        "0e-1000000000".into(),
         "1e9223372036854775807".into(),
         "1e-9223372036854775808".into(),
         "0x1p9223372036854775807".into(),
@@ -525,6 +530,10 @@ fn no_value_is_slow_to_compute_with() {
     let values = [
         read("1e1023"),
         read("-1e-1023"),
+        read("9e6144"),
+        read("-9e-6176"),
+        read("1e-6176"),
+        read("0e-9999"),
         read(&nines(1024)),
         read(&format!("{}e-1023", nines(1018))),
         read(&format!("{}.{}", nines(1), nines(1022))),
