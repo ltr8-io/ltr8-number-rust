@@ -73,7 +73,7 @@ fn the_port_answers_every_case() {
         ("binary64", 866),
         ("binary64-text", 3),
         ("complex", 395),
-        ("decimal", 880),
+        ("decimal", 890),
         ("hex-float", 707),
         ("hex-float32", 679),
         ("int64", 734),
@@ -83,7 +83,7 @@ fn the_port_answers_every_case() {
         ("scan", 292),
     ];
     assert_eq!(run, BTreeMap::from(formats));
-    assert_eq!((suite.files, ran, skipped), (23, 7985, 7));
+    assert_eq!((suite.files, ran, skipped), (23, 7995, 7));
     assert_eq!(
         octets, 779,
         "the cases of octets are run, and none is skipped"
