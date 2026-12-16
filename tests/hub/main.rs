@@ -73,17 +73,17 @@ fn the_port_answers_every_case() {
         ("binary64", 866),
         ("binary64-text", 3),
         ("complex", 395),
-        ("decimal", 803),
+        ("decimal", 880),
         ("hex-float", 707),
         ("hex-float32", 679),
         ("int64", 734),
-        ("integer", 766),
+        ("integer", 776),
         ("number", 1664),
         ("rational", 240),
         ("scan", 292),
     ];
     assert_eq!(run, BTreeMap::from(formats));
-    assert_eq!((suite.files, ran, skipped), (22, 7898, 7));
+    assert_eq!((suite.files, ran, skipped), (23, 7985, 7));
     assert_eq!(
         octets, 779,
         "the cases of octets are run, and none is skipped"
@@ -353,6 +353,7 @@ fn said<V>(answer: Result<V, NumberError>, write: impl FnOnce(V) -> Value) -> Sa
         Err(NumberError::Constraint { constraint, .. }) => Said::Constraint(match constraint {
             Constraint::MinLength => "min_length",
             Constraint::MaxLength => "max_length",
+            Constraint::Exponent => "exponent",
             Constraint::Min => "min",
             Constraint::ExclusiveMin => "exclusive_min",
             Constraint::Max => "max",
@@ -376,6 +377,7 @@ fn constraint_named(name: &str) -> Result<&'static str, String> {
     let known = [
         "min_length",
         "max_length",
+        "exponent",
         "min",
         "exclusive_min",
         "max",

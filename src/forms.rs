@@ -16,6 +16,12 @@ use crate::rounding::{self, Binary, Float};
 /// `i64`: a text has at most 1,024 digits to set against it.
 const FAR_EXPONENT: i64 = 1 << 60;
 
+/// The least and the greatest power of ten of a non-zero decimal's leading digit that a `BigDecimal`
+/// read takes: IEEE 754 decimal128's, its subnormals among them, so that every finite decimal128 is
+/// read.
+const LEAST_EXPONENT: i64 = -6_176;
+const GREATEST_EXPONENT: i64 = 6_144;
+
 /// A sign written before a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sign {
@@ -62,7 +68,7 @@ pub struct FloatForm<'t> {
     pub(crate) max_length: MaxLength,
 }
 
-/// The `max_length` of the grammar that read a form, which the form's exact value is held to.
+/// The `max_length` of the grammar that read a form, which the form's exact integer is held to.
 ///
 /// It is no part of what is written, so forms of the same parts are equal whatever theirs.
 #[derive(Debug, Clone, Copy)]
@@ -181,8 +187,9 @@ impl NumberForm<'_> {
     /// Reads this to an `i64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`.
     ///
     /// It reads what [`NumberParser::new`](crate::NumberParser::new) of the same grammar does, and
-    /// refuses the same. A decimal is no integer, and is a `BigDecimal` where it has at most the
-    /// grammar's `max_length` digits written out. A special value is an `f64` or an `f32` alone.
+    /// refuses the same. A decimal is no integer, and is a `BigDecimal` where the power of ten of its
+    /// leading digit is from -6,176 to 6,144, decimal128's. A special value is an `f64` or an `f32`
+    /// alone.
     /// Every other form is the nearest one, which is an infinity past the greatest.
     ///
     /// ```
@@ -352,21 +359,28 @@ impl<'t> FloatForm<'t> {
         NumberForm::Float(*self).to()
     }
 
-    /// The decimal this is, its digits as written, where it has few enough.
+    /// The decimal this is, its digits as written, where the power of ten of its leading digit is
+    /// decimal128's.
     ///
-    /// A zero written out has no more digits for an exponent above zero, so it is read with none:
-    /// the exponent may be past an `i64`, and `bigdecimal` writes out the zeros even of a zero.
+    /// It is judged from the digits and the exponent, before any value is made. A zero is read
+    /// whatever its exponent, with a scale of 0 to 6,176: `bigdecimal` writes out the zeros even of
+    /// a zero, so none is read with a scale it could not hold.
     pub(crate) fn to_decimal(self) -> Result<BigDecimal, NumberError> {
         let exact = self.exact();
-        self.hold(exact.written_digits())?;
         let power = self.decimal.power();
-        let power = if exact.is_zero() { power.min(0) } else { power };
+        let power = if exact.is_zero() {
+            power.clamp(LEAST_EXPONENT, 0)
+        } else if (LEAST_EXPONENT..=GREATEST_EXPONENT).contains(&exact.leading_exponent()) {
+            power
+        } else {
+            return Err(NumberError::value(Constraint::Exponent));
+        };
         let digits: Vec<u8> = self.decimal.digits().collect();
         let digits = BigUint::parse_bytes(&digits, 10).expect("a decimal has one digit or more");
         Ok(BigDecimal::new(signed(self.sign, digits), -power))
     }
 
-    /// Holds the digits of an exact value to the limit of the grammar, before it is made.
+    /// Holds the digits of an integer to the limit of the grammar, before it is made.
     fn hold(self, digits: i64) -> Result<(), NumberError> {
         let most = self.max_length.0;
         if digits > i64::from(most) {

@@ -56,14 +56,10 @@ impl<D: DoubleEndedIterator<Item = u8> + Clone> Exact<D> {
         }
     }
 
-    /// How many digits the value has written out with no exponent, a zero before its point among
-    /// them.
-    pub(crate) fn written_digits(&self) -> i64 {
-        if self.power < 0 {
-            self.count.max(1 - self.power)
-        } else {
-            self.integer_digits().max(1)
-        }
+    /// The power of ten of the value's leading digit, which a value that is not zero has: `1e6144`
+    /// and `9.99e6144` have 6,144, and `0.01` has -2.
+    pub(crate) fn leading_exponent(&self) -> i64 {
+        self.count + self.power - 1
     }
 
     /// The digits before the point, those that the power of ten adds among them. A caller holds

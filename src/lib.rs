@@ -23,9 +23,10 @@
 //! This crate needs `alloc` and not `std`. So does its dependency, ltr8-unicode-units, which counts
 //! a text's code points against `max_length` and `min_length`.
 //!
-//! An exact value is held to the length of a text: a `BigInt` or a `BigDecimal` read from a decimal
-//! has at most the grammar's `max_length` digits written out, 128 unless it is set. So a text of a
-//! few bytes, as `1e-20000000`, is not read to a value that is slow to add or to hash.
+//! An exact value is held to a size, so that a text of a few bytes, as `1e-20000000`, is not read to
+//! a value that is slow to add or to hash. A `BigInt` read from a decimal has at most the grammar's
+//! `max_length` digits written out, 128 unless it is set. A `BigDecimal`'s leading digit is at a
+//! power of ten from -6,176 to 6,144, IEEE 754 decimal128's.
 
 #![no_std]
 

@@ -78,8 +78,11 @@ impl NumberParser {
     /// text too large, as `1e999`, and a zero for one too small.
     /// [`refuse_overflow`](NumberParserBuilder::refuse_overflow) refuses the first.
     ///
-    /// A `BigDecimal` is refused where its value, written out with no exponent, has more digits
-    /// than the grammar's `max_length`: `1e-127` has 128. `0e9` is read as 0.
+    /// A `BigDecimal` is refused where the power of ten of its leading digit is outside IEEE 754
+    /// decimal128's, subnormals included: it is read from -6,176 to 6,144, so `1e6144` and
+    /// `1e-6176` are read and `1e6145` and `1e-6177` are refused as
+    /// [`Constraint::Exponent`](crate::Constraint::Exponent). A zero is read whatever its exponent,
+    /// with a scale of 0 to 6,176: `0e9` is read as 0, and `0e-9999` has a scale of 6,176.
     pub fn parse<T: FromNumber>(
         &self,
         text: &(impl AsRef<[u8]> + ?Sized),
@@ -322,7 +325,7 @@ pub struct NumberParserBuilder {
 impl NumberParserBuilder {
     /// Reads a decimal whose value is an integer, as `1.0` and `1e3`, to an integer type.
     ///
-    /// A `BigInt` so read has at most the grammar's `max_length` digits.
+    /// A `BigInt` so read has at most the grammar's `max_length` digits, written out.
     pub const fn allow_integral_decimals(mut self, allow: bool) -> Self {
         self.integral_decimals = allow;
         self
