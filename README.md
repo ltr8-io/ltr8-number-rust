@@ -172,8 +172,9 @@ holds `1e1024` cheaply, as a digit and an exponent, and it is writing a value ou
 far exponents, that costs. The range bounds both: the sum of `9e6144` and `9e-6176` has 12,321
 digits.
 
-These limits are this library's and no standard's, but for the exponent's, which is decimal128's. Every integer of 256 bits fits the default, in
-decimal or hexadecimal, separators and all. A grammar takes a longer text, up to 1,024:
+These limits are this library's and no standard's, but for the exponent's, which is decimal128's.
+Every integer of 256 bits fits the default, in decimal or hexadecimal, separators and all. A
+grammar takes a longer text, up to 1,024:
 
 ```rust
 use ltr8_number::bigdecimal::num_bigint::BigInt;

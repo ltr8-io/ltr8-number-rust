@@ -16,9 +16,9 @@ use crate::rounding::{self, Binary, Float};
 /// `i64`: a text has at most 1,024 digits to set against it.
 const FAR_EXPONENT: i64 = 1 << 60;
 
-/// The least and the greatest power of ten of a non-zero decimal's leading digit that a `BigDecimal`
-/// read takes: IEEE 754 decimal128's, its subnormals among them, so that every finite decimal128 is
-/// read.
+/// The least and the greatest power of ten of a non-zero decimal's leading digit that a
+/// `BigDecimal` read takes: IEEE 754 decimal128's, its subnormals among them, so that every finite
+/// decimal128 is read.
 const LEAST_EXPONENT: i64 = -6_176;
 const GREATEST_EXPONENT: i64 = 6_144;
 
@@ -187,9 +187,9 @@ impl NumberForm<'_> {
     /// Reads this to an `i64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`.
     ///
     /// It reads what [`NumberParser::new`](crate::NumberParser::new) of the same grammar does, and
-    /// refuses the same. A decimal is no integer, and is a `BigDecimal` where the power of ten of its
-    /// leading digit is from -6,176 to 6,144, decimal128's. A special value is an `f64` or an `f32`
-    /// alone.
+    /// refuses the same. A decimal is no integer, and is a `BigDecimal` where the power of ten of
+    /// its leading digit is from -6,176 to 6,144, decimal128's. A special value is an `f64` or an
+    /// `f32` alone.
     /// Every other form is the nearest one, which is an infinity past the greatest.
     ///
     /// ```
