@@ -5,6 +5,18 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+Refs ltr8-io/ltr8-number#59. A limit is its own kind of refusal.
+
+- Changed: the enum of a refusal is `NumberParserError`, the base of a parse's three kinds, and was
+  `NumberError`. It gains `Limit { limit, bound, index }`.
+- Changed: `Limit` is now the enum of the two limits, `Range` and `Exponent`, and was what a length
+  counted (`CodePoints`, `Digits`). `Reason::Range` and `Constraint::Exponent` move to it. `Range`
+  keeps its index, 0; `Exponent` has none. A `bound` is the figure passed, on the side it passed.
+- Changed: a length refusal carries `bound: Option<usize>` and `digits: bool`, in place of
+  `limit: Option<Limit>`.
+- Changed: `refuse_overflow` refuses as the constraint `Constraint::RefuseOverflow`, with no bound,
+  and was `Reason::Range`.
+
 An exact decimal is bounded by IEEE 754 decimal128's exponents, not by its digits written out
 (ltr8-io/ltr8-number#50). A program that matches every `Constraint` adds an arm for the new one, as
 a minor version may add one; a program that relied on a `BigDecimal` read refusing a value of many

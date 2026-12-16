@@ -8,8 +8,8 @@ use std::str::FromStr;
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::{BigInt, Sign as BigSign};
 use ltr8_number::{
-    BuildError, ComplexForm, Constraint, FromNumber, NumberError, NumberForm, NumberGrammar,
-    NumberParser, RationalForm, Reason, Sign, SpecialValue, float_text,
+    BuildError, ComplexForm, Constraint, FromNumber, Limit, NumberForm, NumberGrammar,
+    NumberParser, NumberParserError, RationalForm, Reason, Sign, SpecialValue, float_text,
 };
 use serde_json::{Map, Value, json};
 use suite::{Answer, Asked, Case};
@@ -19,6 +19,9 @@ use suite::{Answer, Asked, Case};
 enum Said {
     Accepted(Value),
     Reason(&'static str, usize),
+    /// A refusal of the limit kind: the limit's name in the suite's terms, and its index, which
+    /// the exponent has none of.
+    Limit(&'static str, Option<usize>),
     Constraint(&'static str),
 }
 
@@ -144,8 +147,16 @@ fn judge(case: &Case) -> Result<Asking, String> {
     };
     let expected = match &case.answer {
         Answer::Accepted(value) => Said::Accepted(value.clone()),
+        // A case refused for a listed limit passes only if the refusal is of the limit kind.
+        Answer::Reason(reason, index) if limits().contains(reason.as_str()) => Said::Limit(
+            limit_named(reason)?,
+            Some(byte_index(units, octets, *index)?),
+        ),
         Answer::Reason(reason, index) => {
             Said::Reason(reason_named(reason)?, byte_index(units, octets, *index)?)
+        }
+        Answer::Constraint(constraint) if limits().contains(constraint.as_str()) => {
+            Said::Limit(limit_named(constraint)?, None)
         }
         Answer::Constraint(constraint) => Said::Constraint(constraint_named(constraint)?),
         Answer::Options | Answer::Written(_) => return Err("states no answer to a read".into()),
@@ -336,37 +347,64 @@ fn read<V: FromNumber>(
     said(parser.parse::<V>(text), write)
 }
 
-fn said<V>(answer: Result<V, NumberError>, write: impl FnOnce(V) -> Value) -> Said {
+fn said<V>(answer: Result<V, NumberParserError>, write: impl FnOnce(V) -> Value) -> Said {
     match answer {
         Ok(value) => Said::Accepted(write(value)),
-        Err(NumberError::Syntax { reason, index, .. }) => Said::Reason(
+        Err(NumberParserError::Syntax { reason, index, .. }) => Said::Reason(
             match reason {
                 Reason::Character => "CHARACTER",
                 Reason::End => "END",
                 Reason::Decimal => "DECIMAL",
                 Reason::SpecialValue => "SPECIAL_VALUE",
-                Reason::Range => "RANGE",
                 other => panic!("{other:?} is no reason of the suite"),
             },
             index,
         ),
-        Err(NumberError::Constraint { constraint, .. }) => Said::Constraint(match constraint {
-            Constraint::MinLength => "min_length",
-            Constraint::MaxLength => "max_length",
-            Constraint::Exponent => "exponent",
-            Constraint::Min => "min",
-            Constraint::ExclusiveMin => "exclusive_min",
-            Constraint::Max => "max",
-            Constraint::ExclusiveMax => "exclusive_max",
-            Constraint::MultipleOf => "multiple_of",
-            other => panic!("{other:?} is no option of the suite"),
-        }),
+        Err(NumberParserError::Constraint { constraint, .. }) => {
+            Said::Constraint(match constraint {
+                Constraint::MinLength => "min_length",
+                Constraint::MaxLength => "max_length",
+                Constraint::RefuseOverflow => "refuse_overflow",
+                Constraint::Min => "min",
+                Constraint::ExclusiveMin => "exclusive_min",
+                Constraint::Max => "max",
+                Constraint::ExclusiveMax => "exclusive_max",
+                Constraint::MultipleOf => "multiple_of",
+                other => panic!("{other:?} is no option of the suite"),
+            })
+        }
+        Err(NumberParserError::Limit { limit, index, .. }) => Said::Limit(
+            match limit {
+                Limit::Range => "RANGE",
+                Limit::Exponent => "exponent",
+                other => panic!("{other:?} is no limit of the suite"),
+            },
+            index,
+        ),
         Err(other) => panic!("{other:?} is no refusal of the suite"),
     }
 }
 
+/// The limits that the hub's README lists, which is read once.
+fn limits() -> &'static std::collections::BTreeSet<String> {
+    static LIMITS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    LIMITS.get_or_init(|| {
+        let directory = suite::directory("ltr8-number", "LTR8_HUB_NUMBER");
+        let contract = std::fs::read_to_string(directory.join("README.md")).expect("a README");
+        suite::limits_of(&contract)
+    })
+}
+
+fn limit_named(name: &str) -> Result<&'static str, String> {
+    ["RANGE", "exponent"]
+        .into_iter()
+        .find(|known| *known == name)
+        .ok_or_else(|| format!("{name} is no limit this reader knows"))
+}
+
 fn reason_named(name: &str) -> Result<&'static str, String> {
-    let known = ["CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "RANGE"];
+    let known = ["CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE"];
     let found = known.into_iter().find(|known| *known == name);
     found.ok_or(format!(
         "has the reason {name}, which this reader does not know"
@@ -377,7 +415,7 @@ fn constraint_named(name: &str) -> Result<&'static str, String> {
     let known = [
         "min_length",
         "max_length",
-        "exponent",
+        "refuse_overflow",
         "min",
         "exclusive_min",
         "max",
@@ -419,7 +457,7 @@ fn sign(sign: Option<Sign>) -> Option<Value> {
     })
 }
 
-fn integer(read: Result<BigInt, NumberError>) -> String {
+fn integer(read: Result<BigInt, NumberParserError>) -> String {
     read.expect("an integer's form is an integer").to_string()
 }
 

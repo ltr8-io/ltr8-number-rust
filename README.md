@@ -125,12 +125,19 @@ exponent is held to decimal128's (How long a text may be).
 
 ## What it refuses
 
-A read that refuses gives a `NumberError`, which is one of two:
+A read that refuses gives a `NumberParserError`, the base of every refusal of a parse, which is one
+of three kinds:
 
 | | What it holds |
 |---|---|
 | `Syntax` | a `reason`, and an `index` in bytes |
-| `Constraint` | the `constraint`, which is the option broken, and for a length its `limit` |
+| `Constraint` | the `constraint`, which is the option broken, and for a length its `bound`, the figure the length was held to, and `digits`, whether it counts the digits of an integer's value and not the code points of the text. `None` for every other option |
+| `Limit` | the `limit` passed, a bound no option moves, its `bound` as an `i64` on the side the value passed, and an `index`, which `Exponent` has none of |
+
+| `Limit` | What it holds | `bound` |
+|---|---|---|
+| `Range` | an integer an `i64` does not hold, at its index 0 | `i64::MIN` or `i64::MAX` |
+| `Exponent` | a `BigDecimal` whose leading digit's power of ten is outside decimal128's | -6,176 or 6,144 |
 
 | `Reason` | What is wrong |
 |---|---|
@@ -138,11 +145,12 @@ A read that refuses gives a `NumberError`, which is one of two:
 | `End` | the text ends before its form is complete: `-`, `1.`, `0x` |
 | `Decimal` | a decimal read to an integer |
 | `SpecialValue` | `.nan` or an infinity read to a type that has none |
-| `Range` | a value an `i64` does not hold, or with `refuse_overflow` one that rounds to an infinity |
 
-A grammar refuses with the first two only. A minor version may add a reason or a constraint, and a
-member to `NumberForm`; a caller that matches every one keeps a default arm. A refusal holds nothing
-of the text, so it is safe to log. To ask only whether a text is a number, `.is_ok()` answers.
+A grammar refuses with the first two kinds only. With `refuse_overflow`, a finite text that rounds
+to an infinity is refused as the constraint `RefuseOverflow`, with no bound. A minor version may add
+a kind, a reason, a limit or a constraint, and a member to `NumberForm`; a caller that matches every
+one keeps a default arm. A refusal holds nothing of the text, so it is safe to log. To ask only
+whether a text is a number, `.is_ok()` answers.
 
 With `allow_integral_decimals`, a decimal whose value is an integer, `1.0` or `1e3`, is read to one.
 Options that make no grammar or no parser, such as a `min` above the `max`, are a `BuildError` when
@@ -161,9 +169,9 @@ the length of the text alone.
 
 A `BigDecimal` is held to a size instead, IEEE 754 decimal128's exponents. The power of ten of a
 value's leading digit lies from -6,176 to 6,144, subnormals included, and a value past either end
-is refused as `Constraint::Exponent`, whatever the length. So `1e200`, `1e1024` and `1e-6176` are
-read at the default length, and `1e6145` and `1e-6177` are not. `Constraint::Exponent` is a rule of
-the format and no option: no length goes with it, and `max_length` does not move it. It is judged
+is refused as `Limit::Exponent`, whatever the length. So `1e200`, `1e1024` and `1e-6176` are
+read at the default length, and `1e6145` and `1e-6177` are not. `Limit::Exponent` is a rule of
+the format and no option: no index goes with it, and `max_length` does not move it. It is judged
 from the text's digits and exponent, before the value is made, after the length and before the
 bounds and the step, so an exponent of any size costs nothing: `1e1000000000` is refused as
 `1e6145` is. A zero is read whatever its exponent, with a scale of 0 to 6,176: `0e9` is read as 0,
@@ -178,7 +186,7 @@ grammar takes a longer text, up to 1,024:
 
 ```rust
 use ltr8_number::bigdecimal::num_bigint::BigInt;
-use ltr8_number::{Constraint, NumberError, NumberGrammar, NumberParser};
+use ltr8_number::{Constraint, NumberGrammar, NumberParser, NumberParserError};
 
 let digits = "9".repeat(617);
 let long = NumberGrammar::builder().max_length(1000).build().unwrap();
@@ -188,7 +196,7 @@ let refusal = NumberGrammar::JSON.parse(&digits).unwrap_err();
 assert_eq!(refusal.to_string(), "the text is longer than max_length, 128 code points");
 assert!(matches!(
     refusal,
-    NumberError::Constraint { constraint: Constraint::MaxLength, .. }
+    NumberParserError::Constraint { constraint: Constraint::MaxLength, .. }
 ));
 ```
 

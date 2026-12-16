@@ -7,7 +7,7 @@ mod random;
 
 use std::rc::Rc;
 
-use ltr8_number::{NumberError, NumberForm, NumberGrammar, NumberParser, Reason};
+use ltr8_number::{NumberForm, NumberGrammar, NumberParser, NumberParserError, Reason};
 use random::Random;
 
 #[derive(Clone, Debug)]
@@ -208,10 +208,10 @@ const ALPHABET: &[u8] = b"017aF_.-+eExXobpPijnfty/ \xc3\xff";
 
 type Answer = Result<(), (Reason, usize)>;
 
-fn answer<T>(read: Result<T, NumberError>) -> Answer {
+fn answer<T>(read: Result<T, NumberParserError>) -> Answer {
     match read {
         Ok(_) => Ok(()),
-        Err(NumberError::Syntax { reason, index, .. }) => Err((reason, index)),
+        Err(NumberParserError::Syntax { reason, index, .. }) => Err((reason, index)),
         Err(other) => panic!("{other:?}"),
     }
 }
@@ -276,7 +276,7 @@ fn check(switches: Switches, grammar: &NumberGrammar, rule: usize, expression: &
     );
     if rule == 0 {
         let scanned = grammar.scan(text).map_err(|refusal| match refusal {
-            NumberError::Syntax { reason, index, .. } => (reason, index),
+            NumberParserError::Syntax { reason, index, .. } => (reason, index),
             other => panic!("{other:?}"),
         });
         assert_eq!(scanned, opening, "scan of {shown} under {switches:?}");

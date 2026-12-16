@@ -7,7 +7,7 @@ use core::str;
 use bigdecimal::BigDecimal;
 use bigdecimal::num_bigint::{self, BigInt, BigUint};
 
-use crate::error::{Constraint, Limit, NumberError, Reason};
+use crate::error::{Constraint, NumberParserError, Reason};
 use crate::exact::{Exact, ExactBinary};
 use crate::read::{FromNumber, With};
 use crate::rounding::{self, Binary, Float};
@@ -200,9 +200,9 @@ impl NumberForm<'_> {
     /// assert_eq!(form.to::<f64>()?, 1.5);
     /// assert_eq!(form.to::<BigDecimal>()?.fractional_digit_count(), 2);
     /// assert!(form.to::<BigInt>().is_err());
-    /// # Ok::<(), ltr8_number::NumberError>(())
+    /// # Ok::<(), ltr8_number::NumberParserError>(())
     /// ```
-    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberParserError> {
         T::read(self, With::default())
     }
 
@@ -260,7 +260,7 @@ impl<'t> IntegerForm<'t> {
     }
 
     /// Reads this as [`NumberForm::to`] does.
-    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberParserError> {
         NumberForm::Integer(*self).to()
     }
 
@@ -294,7 +294,7 @@ impl<'t> BasedIntegerForm<'t> {
     }
 
     /// Reads this as [`NumberForm::to`] does.
-    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberParserError> {
         NumberForm::BasedInteger(*self).to()
     }
 
@@ -355,7 +355,7 @@ impl<'t> FloatForm<'t> {
     }
 
     /// Reads this as [`NumberForm::to`] does.
-    pub fn to<T: FromNumber>(&self) -> Result<T, NumberError> {
+    pub fn to<T: FromNumber>(&self) -> Result<T, NumberParserError> {
         NumberForm::Float(*self).to()
     }
 
@@ -365,7 +365,7 @@ impl<'t> FloatForm<'t> {
     /// It is judged from the digits and the exponent, before any value is made. A zero is read
     /// whatever its exponent, with a scale of 0 to 6,176: `bigdecimal` writes out the zeros even of
     /// a zero, so none is read with a scale it could not hold.
-    pub(crate) fn to_decimal(self) -> Result<BigDecimal, NumberError> {
+    pub(crate) fn to_decimal(self) -> Result<BigDecimal, NumberParserError> {
         let exact = self.exact();
         let power = self.decimal.power();
         let power = if exact.is_zero() {
@@ -373,7 +373,9 @@ impl<'t> FloatForm<'t> {
         } else if (LEAST_EXPONENT..=GREATEST_EXPONENT).contains(&exact.leading_exponent()) {
             power
         } else {
-            return Err(NumberError::value(Constraint::Exponent));
+            return Err(NumberParserError::exponent(
+                exact.leading_exponent() < LEAST_EXPONENT,
+            ));
         };
         let digits: Vec<u8> = self.decimal.digits().collect();
         let digits = BigUint::parse_bytes(&digits, 10).expect("a decimal has one digit or more");
@@ -381,19 +383,22 @@ impl<'t> FloatForm<'t> {
     }
 
     /// Holds the digits of an integer to the limit of the grammar, before it is made.
-    fn hold(self, digits: i64) -> Result<(), NumberError> {
+    fn hold(self, digits: i64) -> Result<(), NumberParserError> {
         let most = self.max_length.0;
         if digits > i64::from(most) {
-            let limit = Limit::Digits(most.into());
-            return Err(NumberError::length(Constraint::MaxLength, limit));
+            return Err(NumberParserError::length(
+                Constraint::MaxLength,
+                most.into(),
+                true,
+            ));
         }
         Ok(())
     }
 
     /// The integer this is, where it is one that an `i64` holds.
-    pub(crate) fn to_i64(self) -> Result<i64, NumberError> {
+    pub(crate) fn to_i64(self) -> Result<i64, NumberParserError> {
         let exact = self.to_integral()?;
-        let range = NumberError::syntax(Reason::Range, 0);
+        let range = NumberParserError::range(is_minus(self.sign));
         // An `i64` has 19 digits at most.
         if exact.integer_digits() > 19 {
             return Err(range);
@@ -402,7 +407,7 @@ impl<'t> FloatForm<'t> {
     }
 
     /// The integer this is, where it is one and has few enough digits.
-    pub(crate) fn to_bigint(self) -> Result<BigInt, NumberError> {
+    pub(crate) fn to_bigint(self) -> Result<BigInt, NumberParserError> {
         let exact = self.to_integral()?;
         self.hold(exact.integer_digits())?;
         let digits: Vec<u8> = exact.integer().collect();
@@ -413,7 +418,8 @@ impl<'t> FloatForm<'t> {
     /// The exact value, where it is an integer.
     fn to_integral(
         self,
-    ) -> Result<Exact<impl DoubleEndedIterator<Item = u8> + Clone + use<'t>>, NumberError> {
+    ) -> Result<Exact<impl DoubleEndedIterator<Item = u8> + Clone + use<'t>>, NumberParserError>
+    {
         let exact = self.exact();
         if exact.is_integer() {
             Ok(exact)
@@ -424,10 +430,10 @@ impl<'t> FloatForm<'t> {
 
     /// The refusal of this where an integer is read: at the point, or at the exponent's letter
     /// where there is none. Either stands straight after the digits before it.
-    pub(crate) fn no_integer(&self) -> NumberError {
+    pub(crate) fn no_integer(&self) -> NumberParserError {
         let sign = usize::from(self.sign.is_some());
         let digits = self.decimal.integer.map_or(0, str::len);
-        NumberError::syntax(Reason::Decimal, sign + digits)
+        NumberParserError::syntax(Reason::Decimal, sign + digits)
     }
 
     pub(crate) fn exact(&self) -> Exact<impl DoubleEndedIterator<Item = u8> + Clone + use<'t>> {

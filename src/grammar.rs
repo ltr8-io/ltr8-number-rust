@@ -1,6 +1,6 @@
 use ltr8_unicode_units::{is_longer_than_code_points_bytes, is_shorter_than_code_points_bytes};
 
-use crate::error::{BuildError, Constraint, Limit, NumberError};
+use crate::error::{BuildError, Constraint, NumberParserError};
 use crate::forms::{ComplexForm, HexFloatForm, NumberForm, RationalForm};
 use crate::scanner::Scanner;
 
@@ -56,11 +56,14 @@ impl NumberGrammar {
     pub fn parse<'t, T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &'t T,
-    ) -> Result<NumberForm<'t>, NumberError> {
+    ) -> Result<NumberForm<'t>, NumberParserError> {
         self.parse_bytes(text.as_ref())
     }
 
-    pub(crate) fn parse_bytes<'t>(&self, text: &'t [u8]) -> Result<NumberForm<'t>, NumberError> {
+    pub(crate) fn parse_bytes<'t>(
+        &self,
+        text: &'t [u8],
+    ) -> Result<NumberForm<'t>, NumberParserError> {
         self.check_length(text)?;
         Scanner::new(self, text).whole(Scanner::number)
     }
@@ -69,7 +72,7 @@ impl NumberGrammar {
     pub fn parse_rational<'t, T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &'t T,
-    ) -> Result<RationalForm<'t>, NumberError> {
+    ) -> Result<RationalForm<'t>, NumberParserError> {
         let text = text.as_ref();
         self.check_length(text)?;
         Scanner::new(self, text).whole(Scanner::rational)
@@ -79,7 +82,7 @@ impl NumberGrammar {
     pub fn parse_complex<'t, T: AsRef<[u8]> + ?Sized>(
         &self,
         text: &'t T,
-    ) -> Result<ComplexForm<'t>, NumberError> {
+    ) -> Result<ComplexForm<'t>, NumberParserError> {
         let text = text.as_ref();
         self.check_length(text)?;
         Scanner::new(self, text).whole(Scanner::complex)
@@ -89,7 +92,7 @@ impl NumberGrammar {
     pub(crate) fn parse_hex_float<'t>(
         &self,
         text: &'t [u8],
-    ) -> Result<HexFloatForm<'t>, NumberError> {
+    ) -> Result<HexFloatForm<'t>, NumberParserError> {
         self.check_length(text)?;
         Scanner::new(self, text).whole(Scanner::hex_float)
     }
@@ -106,20 +109,26 @@ impl NumberGrammar {
     /// let document = "[12,3]";
     /// assert_eq!(NumberGrammar::JSON.scan(&document[1..]), Ok(2));
     /// ```
-    pub fn scan<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<usize, NumberError> {
+    pub fn scan<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<usize, NumberParserError> {
         Scanner::new(self, text.as_ref()).end_of_number()
     }
 
-    fn check_length(&self, text: &[u8]) -> Result<(), NumberError> {
+    fn check_length(&self, text: &[u8]) -> Result<(), NumberParserError> {
         // A text that is no UTF-8 counts one code point for each maximal subpart of its ill-formed
         // octets, as ltr8-unicode-units counts, and a bound reads no more than the limit of them.
         if is_shorter_than_code_points_bytes(text, self.min_length) {
-            let limit = Limit::CodePoints(self.min_length);
-            return Err(NumberError::length(Constraint::MinLength, limit));
+            return Err(NumberParserError::length(
+                Constraint::MinLength,
+                self.min_length,
+                false,
+            ));
         }
         if is_longer_than_code_points_bytes(text, self.max_length) {
-            let limit = Limit::CodePoints(self.max_length);
-            return Err(NumberError::length(Constraint::MaxLength, limit));
+            return Err(NumberParserError::length(
+                Constraint::MaxLength,
+                self.max_length,
+                false,
+            ));
         }
         Ok(())
     }

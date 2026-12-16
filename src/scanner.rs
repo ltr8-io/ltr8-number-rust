@@ -1,6 +1,6 @@
 use core::str;
 
-use crate::error::{NumberError, Reason};
+use crate::error::{NumberParserError, Reason};
 use crate::forms::{
     BasedIntegerForm, ComplexForm, Decimal, FloatForm, HexFloatForm, IntegerForm, MaxLength,
     NumberForm, RationalForm, Sign, SpecialValue, SpecialValueForm,
@@ -36,27 +36,27 @@ impl<'g, 't> Scanner<'g, 't> {
     pub(crate) fn whole<F>(
         mut self,
         rule: impl FnOnce(&mut Self) -> Scanned<F>,
-    ) -> Result<F, NumberError> {
+    ) -> Result<F, NumberParserError> {
         match rule(&mut self) {
             Ok(form) if self.at == self.text.len() => Ok(form),
             _ => Err(self.refusal()),
         }
     }
 
-    pub(crate) fn end_of_number(mut self) -> Result<usize, NumberError> {
+    pub(crate) fn end_of_number(mut self) -> Result<usize, NumberParserError> {
         match self.number() {
             Ok(_) => Ok(self.at),
             Err(Incomplete) => Err(self.refusal()),
         }
     }
 
-    fn refusal(&self) -> NumberError {
+    fn refusal(&self) -> NumberParserError {
         let reason = if self.at == self.text.len() {
             Reason::End
         } else {
             Reason::Character
         };
-        NumberError::syntax(reason, self.at)
+        NumberParserError::syntax(reason, self.at)
     }
 
     fn peek(&self) -> Option<u8> {
