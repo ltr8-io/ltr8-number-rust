@@ -13,7 +13,18 @@ It is the Rust port of the ltr8-number project, one library in several languages
 [ltr8-io/ltr8-number](https://github.com/ltr8-io/ltr8-number). The documentation of the ltr8
 libraries is published at https://ltr8.io.
 
-Nothing is released yet.
+## Install
+
+```sh
+cargo add ltr8-number
+```
+
+Or in `Cargo.toml`:
+
+```toml
+[dependencies]
+ltr8-number = "1.0"
+```
 
 ## Use
 
@@ -263,4 +274,5 @@ include numbers. It knows nothing of TSON and is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see
+[LICENSE](https://github.com/ltr8-io/ltr8-number-rust/blob/main/LICENSE).
