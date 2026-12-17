@@ -229,7 +229,8 @@ A bound or a `multiple_of` has at most 1,024 digits, and a power of ten of -8,19
 ## Requirements
 
 - Rust 1.85 or later. The library needs `alloc` and not the standard library, and so does its
-  dependency ltr8-unicode-units, whose 1.0.0 has an unconditional `extern crate alloc`
+  dependency ltr8-unicode-units, which this crate takes with its default `alloc` feature and which
+  then declares `extern crate alloc`
   ([ltr8-io/ltr8-unicode-units#30](https://github.com/ltr8-io/ltr8-unicode-units/issues/30)).
 - Two dependencies: [`ltr8-unicode-units`](https://crates.io/crates/ltr8-unicode-units), which counts
   a text's code points against a limit, and [`bigdecimal`](https://crates.io/crates/bigdecimal), with

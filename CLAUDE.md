@@ -107,9 +107,9 @@ major version is the project's, released in every port together under the hub's
 ## Conventions
 
 - `ltr8-unicode-units` 1.0 and `bigdecimal` are the runtime dependencies, `bigdecimal` with its
-  default features off. ltr8-unicode-units 1.0.0 has an unconditional `extern crate alloc`
-  (ltr8-io/ltr8-unicode-units#30), so the crate needs `alloc`, as this one already does.
-  Dev-dependencies are few.
+  default features off. ltr8-unicode-units, with its default `alloc`
+  feature, which this crate keeps, declares `extern crate alloc` (ltr8-io/ltr8-unicode-units#30),
+  so the crate needs `alloc`, as this one already does. Dev-dependencies are few.
 - No unsafe code, which `Cargo.toml` forbids, and no use of the standard library in `src/`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. The public surface is the one place a
