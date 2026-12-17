@@ -35,7 +35,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "ltr8-number"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "bigdecimal",
  "ltr8-unicode-units",
@@ -44,9 +44,9 @@ dependencies = [
 
 [[package]]
 name = "ltr8-unicode-units"
-version = "1.0.0"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b449f0eecba889298d57f5604630a328c35c7c361a3cec17b94e666df0bf2407"
+checksum = "8e10083f4fa0cbbfef160e59d613b0f102e556bb15def2c2a6fab03fb14b2bf8"
 
 [[package]]
 name = "memchr"

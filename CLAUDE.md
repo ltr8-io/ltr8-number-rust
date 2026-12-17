@@ -35,8 +35,8 @@ Five rules are the project's:
   `Refs ltr8-io/ltr8-number#N` and never close: an issue that names ports is closed at the hub, when
   its fix is released in every port it names. No issue is opened here, and no pull request is
   taken from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
-- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds `0.0.0`
-  and `publish = false` until the owner agrees one.
+- **The ports agree on `MAJOR.MINOR`, and the patch is this port's own.** `Cargo.toml` holds the
+  version last agreed for release; publishing is the owner's act (Releasing).
 
 ## Build
 
@@ -107,9 +107,9 @@ major version is the project's, released in every port together under the hub's
 ## Conventions
 
 - `ltr8-unicode-units` 1.0 and `bigdecimal` are the runtime dependencies, `bigdecimal` with its
-  default features off. ltr8-unicode-units 1.0.0 has an unconditional `extern crate alloc`
-  (ltr8-io/ltr8-unicode-units#30), so the crate needs `alloc`, as this one already does.
-  Dev-dependencies are few.
+  default features off. ltr8-unicode-units, with its default `alloc`
+  feature, which this crate keeps, declares `extern crate alloc` (ltr8-io/ltr8-unicode-units#30),
+  so the crate needs `alloc`, as this one already does. Dev-dependencies are few.
 - No unsafe code, which `Cargo.toml` forbids, and no use of the standard library in `src/`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. The public surface is the one place a

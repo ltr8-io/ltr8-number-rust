@@ -3,7 +3,7 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.0.0 - 2026-12-17
 
 The first release. It reads a number's text in full, against a grammar the caller sets, from the
 `number` of RFC 8259 to wider forms other standards define, and gives its form as written and its

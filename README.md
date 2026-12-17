@@ -13,7 +13,18 @@ It is the Rust port of the ltr8-number project, one library in several languages
 [ltr8-io/ltr8-number](https://github.com/ltr8-io/ltr8-number). The documentation of the ltr8
 libraries is published at https://ltr8.io.
 
-Nothing is released yet.
+## Install
+
+```sh
+cargo add ltr8-number
+```
+
+Or in `Cargo.toml`:
+
+```toml
+[dependencies]
+ltr8-number = "1.0"
+```
 
 ## Use
 
@@ -218,7 +229,8 @@ A bound or a `multiple_of` has at most 1,024 digits, and a power of ten of -8,19
 ## Requirements
 
 - Rust 1.85 or later. The library needs `alloc` and not the standard library, and so does its
-  dependency ltr8-unicode-units, whose 1.0.0 has an unconditional `extern crate alloc`
+  dependency ltr8-unicode-units, which this crate takes with its default `alloc` feature and which
+  then declares `extern crate alloc`
   ([ltr8-io/ltr8-unicode-units#30](https://github.com/ltr8-io/ltr8-unicode-units/issues/30)).
 - Two dependencies: [`ltr8-unicode-units`](https://crates.io/crates/ltr8-unicode-units), which counts
   a text's code points against a limit, and [`bigdecimal`](https://crates.io/crates/bigdecimal), with
@@ -263,4 +275,5 @@ include numbers. It knows nothing of TSON and is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see
+[LICENSE](https://github.com/ltr8-io/ltr8-number-rust/blob/main/LICENSE).
