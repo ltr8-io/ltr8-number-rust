@@ -60,9 +60,12 @@ These break a 1.0 caller; the README's From 1.0 says what each becomes.
   `max_length`. A bound or `RefuseOverflow` is `Constraint { constraint }`. `NumberParserError`
   is `Copy`, `Eq` and `Hash`, and `constraint()` answers the constraint of any kind.
 - `float_text` writes a positive infinity as `.inf`, and no longer as `+.inf`.
+- The messages of the refusals are reworded, and none holds anything of the text.
+
+These are added, and break no caller:
+
 - `NumberBound` is `Eq` and `Hash`, of its digits and its scale as given, so `1` and `1.0` are not
   equal, and a format is equal to another where its options are, as its accessors answer them.
-- The messages of the refusals are reworded, and none holds anything of the text.
 
 ## 1.0.0 - 2026-12-17
 

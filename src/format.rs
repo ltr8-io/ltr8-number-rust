@@ -19,9 +19,8 @@ use crate::spell::{self, Digits, Shortest, Text, spelled, too_long};
 
 const SPECIAL_VALUE: NumberParserError = NumberParserError::syntax(Reason::SpecialValue, 0);
 
-/// Appends a text judged, which cannot fail.
+/// Appends a text judged, which cannot fail. Each sink's append reserves its length once.
 pub(crate) fn append<S: Sink>(sink: &mut S, text: &str) {
-    sink.reserve_bytes(text.len());
     sink.append(text);
 }
 

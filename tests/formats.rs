@@ -808,6 +808,21 @@ fn every_type_is_send_and_sync_and_compared_by_value() {
         NumberBound::from(decimal("1.0"))
     );
     assert_eq!(NumberBound::from(1), NumberBound::from(decimal("1")));
+    // Of the digits and the scale as given: neither alone.
+    let unequal = [("1", "0.1"), ("10", "1e1"), ("1", "1.0")];
+    for (a, b) in unequal {
+        assert_ne!(
+            NumberBound::from(decimal(a)),
+            NumberBound::from(decimal(b)),
+            "{a} {b}"
+        );
+    }
+    let (a, b) = (
+        NumberBound::from(decimal("1.50")),
+        NumberBound::from(decimal("1.50")),
+    );
+    assert_eq!(a, b);
+    assert_eq!(hash(&a), hash(&b));
     assert_ne!(
         FloatFormat::builder()
             .size(IntegerSize::signed(3401))
@@ -860,6 +875,30 @@ fn every_type_is_send_and_sync_and_compared_by_value() {
     assert_eq!(format!("{a:?}"), syntax(Reason::End, 2));
     assert_eq!(a, b);
     assert_eq!(hash(&a), hash(&b));
+}
+
+#[test]
+fn an_early_refusal_refuses_no_value_within_the_bound() {
+    // 2^13301 is of 13,302 bits and 4,004 digits, since 13,301 log10 2 is 4,003.99999...; at a
+    // scale of 3,992 its integer digits are 12. A count of its bits by a factor above log10 2, as
+    // 0.30103, would say 4,005 digits at least, and refuse it under 12.
+    let witness = BigDecimal::new(BigInt::from(1u8) << 13_301usize, 3992);
+    let writer = |most| {
+        DecimalWriter::builder()
+            .max_integer_digits(most)
+            .build()
+            .expect("a writer")
+    };
+    let mut text = String::new();
+    writer(12).write(&mut text, &witness).expect("written");
+    assert_eq!(text.split('.').next().map(str::len), Some(12));
+    let refused = writer(11).write(&mut String::new(), &witness);
+    assert!(matches!(
+        refused,
+        Err(DecimalWriterError::Refused(
+            NumberParserError::MaxIntegerDigits { bound: 11, .. }
+        ))
+    ));
 }
 
 #[test]
