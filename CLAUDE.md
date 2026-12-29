@@ -56,11 +56,32 @@ cargo build --locked --target thumbv7m-none-eabi    # a target with no standard 
 ```
 
 CI runs the job on Rust 1.85, the oldest `Cargo.toml` admits, and on the newest released. The
-toolchains come from the `rustup` on the runner, and no action but the checkout is used. A
-toolchain is named on the command line to run another than the default: `cargo +1.85 test`.
+toolchains come from the `rustup` on the runner, and no action is used but the checkout and the
+Python of the hub's tool. A toolchain is named on the command line to run another than the default:
+`cargo +1.85 test`.
 
 The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
 any other. **A suite that is not fetched fails the tests**, and is never skipped.
+`LTR8_HUB_NUMBER` names another checkout of the hub, so that the port is tested on a change to the
+suite before the pin moves; a checkout at another commit than the pin, or changed from its commit,
+is a fault and skips nothing.
+
+The suite's reader is `tests/reader/`, the reader of case format version 3 that every Rust port
+shares: its files are the same bytes in each, name no library, and are copied, never edited here
+alone. `tests/hub/adapter.rs` is this port's adapter, the one file of the reader that names the
+library, and `tests/hub/counts.rs` the figures of a run at the pin, which the run holds exactly;
+`LTR8_WRITE_COUNTS=<file> cargo test --test hub` writes them after a change. The test `hub` has a
+runner of its own, which runs every test or none: a filter, `--skip`, `--exact` and `--ignored` fail
+the run. So `cargo test <filter>` fails, at the target `hub`, whatever the filter matches elsewhere;
+a filter is given to one target, as `cargo test --lib <filter>` or `cargo test --test <name>
+<filter>`. Its tests plant wrong answers in the port's answers, in the README and, through the
+hub's own tool (`conformance/tools/ltr8cases.py plant`), in a copy of the suite, and fail unless the
+reader fails; and each hold of the reader, turned off by its name, is proved by a plant that passes
+only then (`each_hold_turned_off_lets_a_plant_pass`). The hub's tool runs on the Python that
+`LTR8_HUB_TOOLS_PYTHON` names, or `python3`, which must be 3.13 or later; an older one fails the
+tests that ask it. A copy is made under the temporary directory, which `TMPDIR` names. The tests
+build at `opt-level = 1`, by `[profile.test]` in `Cargo.toml`, which changes no build that a
+dependent of the crate makes; the test `hub` takes about 40 seconds on two threads.
 
 `Cargo.lock` is committed, so that a dependency's new version breaks no build here. A change moves
 it. Those who use the library resolve their own.
@@ -126,13 +147,9 @@ major version is the project's, released in every port together under the hub's
 Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
-  port declares it lacks: no text of Rust's holds one (`tests/hub`). The 779 of `octets` run too,
-  as a slice of bytes and as one of a larger slice. The counts are asserted, so a change of the pin
-  changes them. 57 cases give a figure below zero, a length, a bound on digits or a size's bits,
-  which no `u64` holds, and the reader takes that for the refusal. Every case whose text a format
-  reads is written back, under the case's options, and read again. An option that the reader does
-  not know, or that the case's format does not take, fails the case
-  (`a_case_of_an_option_not_known_fails`).
+  port declares it lacks: no text of Rust's holds one (`tests/hub`, Build). A member the suite
+  cannot ask is named unasked in the adapter with the test of this port that holds it, and each
+  such test fails when the member's answer is planted wrong.
 - **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
   there.** Where it stops is then a refusal's index. `tests/grammar.rs` reads the ABNF a second way
   and asks both of every short text.
