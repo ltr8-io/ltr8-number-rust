@@ -506,6 +506,8 @@ pub fn open_hub_at<'a>(
     hub.around = super::forms::around_of(&hub);
     let faults = suite_faults(&hub);
     hub.faults.extend(faults);
+    let faults = super::listing::writer_syntax_faults(&hub);
+    hub.faults.extend(faults);
     hub
 }
 

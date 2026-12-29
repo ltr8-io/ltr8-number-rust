@@ -38,6 +38,9 @@ pub enum TextError {
     /// Digits of a number above 255, at `index`: a variant of its own, whose name the hub
     /// spells `ABOVE_255`.
     Over255 { index: usize },
+    /// A text longer than `bound` code points, which holds `count`: a constraint, which no case
+    /// of the made-up hub states, so that a refusal of another kind is of the crate.
+    Length { bound: usize, count: usize },
 }
 
 impl fmt::Display for TextError {
@@ -50,6 +53,9 @@ impl fmt::Display for TextError {
                 write!(f, "the text holds the digit {digit} at {index}")
             }
             TextError::Over255 { index } => write!(f, "the number is too large at {index}"),
+            TextError::Length { bound, count } => {
+                write!(f, "the text holds {count} code points, more than {bound}")
+            }
         }
     }
 }
@@ -76,6 +82,16 @@ pub fn utf8_text(octets: &[u8]) -> Result<&str, TextError> {
         };
         TextError::Syntax { reason, index }
     })
+}
+
+/// The text octets encode, where they are UTF-8, and none where they are not: a quiet read.
+pub fn try_utf8_text(octets: &[u8]) -> Option<&str> {
+    utf8_text(octets).ok()
+}
+
+/// Whether octets are UTF-8: a check.
+pub fn valid_utf8(octets: &[u8]) -> bool {
+    utf8_text(octets).is_ok()
 }
 
 /// The text, where it holds no ASCII digit; or refused at the first, by its UTF-16 index.
@@ -159,6 +175,9 @@ pub struct OctetReader {
 }
 
 impl OctetReader {
+    /// The reader of no option: a `const`, as a format's standard is.
+    pub const STANDARD: OctetReader = OctetReader { held: Vec::new() };
+
     /// The octet the digits give, as `octet` reads it; octets that are no UTF-8 are refused at
     /// the first octet out of place.
     pub fn read<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<Octet, TextError> {

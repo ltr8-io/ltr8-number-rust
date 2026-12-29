@@ -129,6 +129,7 @@ pub fn the_line_states_every_figure(make: fn() -> Adapter) {
         format!(" {} cases,", line.cases),
         format!(" {} run,", line.run),
         format!(" {} passed,", line.passed),
+        format!(" {} asked nothing by a stated cause,", line.apart),
         format!(" {} failed,", line.failed.len()),
         format!(" {} listed as differences;", line.differences),
         format!("; {} faults", line.faults.len()),
@@ -143,7 +144,10 @@ pub fn the_line_states_every_figure(make: fn() -> Adapter) {
         );
     }
     assert_eq!(line.cases, line.run + line.skipped.values().sum::<u64>());
-    assert_eq!(line.run, line.passed + line.failed.len() as u64);
+    assert_eq!(
+        line.run,
+        line.passed + line.apart + line.failed.len() as u64
+    );
     let unheld: Vec<&String> = line
         .notes
         .iter()
@@ -1219,10 +1223,56 @@ const WRITE_PLANTS: [(&str, fn(&mut super::adapter::Wrote)); 4] = [
 
 /// Each write into each sink, its answer turned, fails a case that asks it; and in every write,
 /// its text, what the sink held and the sink of a refused write, each planted wrong, fail.
+/// Where the port has no write, the plants are held on the made-up library's.
 pub fn each_write_planted_wrong_fails(make: fn() -> Adapter) {
     let adapter = &make();
     let mut hub = open_hub(adapter);
-    let asked = asked_by(&hub);
+    let passed = match write_plants_passed(&mut hub) {
+        Some(passed) => passed,
+        None => {
+            println!("{}", no_write_note(adapter));
+            let made = MadeUpHub::new(None);
+            let adapter = made_up::adapter(&made, Unit::Utf16);
+            let mut hub = open_hub_at(&adapter, &made.root(), Plant::default(), None);
+            write_plants_passed(&mut hub).expect("the made-up library's write")
+        }
+    };
+    assert!(
+        passed.is_empty(),
+        "writes planted wrong that passed: {passed:#?}"
+    );
+}
+
+/// What the run says where no case asks a write: that the port has none, or which writes the
+/// adapter states that no case asks.
+pub fn no_write_note(adapter: &Adapter) -> String {
+    let stated: Vec<String> = adapter
+        .formats
+        .iter()
+        .flat_map(|f| {
+            f.write_names()
+                .into_iter()
+                .map(|n| format!("{}: {n}", f.name()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if stated.is_empty() {
+        "NOT HELD: the port has no write, so no write of it is planted; the plants are held on \
+         the made-up library's write"
+            .to_string()
+    } else {
+        format!(
+            "NOT HELD: the adapter states the writes {}, and no case asks one, so no write of the \
+             port is planted; the plants are held on the made-up library's write",
+            stated.join(", ")
+        )
+    }
+}
+
+/// The write plants that pass, or none where no write is asked.
+pub fn write_plants_passed(hub: &mut Hub) -> Option<Vec<String>> {
+    hub.plant = Plant::default();
+    let asked = asked_by(hub);
     let writes: Vec<(&String, &Vec<usize>)> = asked
         .iter()
         .filter(|(n, _)| {
@@ -1244,27 +1294,27 @@ pub fn each_write_planted_wrong_fails(make: fn() -> Adapter) {
             })),
             ..Plant::default()
         };
-        if !fails_some(&hub, cases) {
+        if !fails_some(hub, cases) {
             passed.push(format!("{name}: {}", WRITE_PLANTS[0].0));
         }
     }
     let mut all: Vec<usize> = writes.iter().flat_map(|(_, c)| c.iter().copied()).collect();
     all.sort_unstable();
     all.dedup();
+    if all.is_empty() {
+        return None;
+    }
     for (what, wrong) in &WRITE_PLANTS[1..] {
         let wrong = *wrong;
         hub.plant = Plant {
             wrote: Some(Box::new(move |_, wrote| wrong(wrote))),
             ..Plant::default()
         };
-        if !fails_some(&hub, &all) {
+        if !fails_some(hub, &all) {
             passed.push(what.to_string());
         }
     }
-    assert!(
-        passed.is_empty(),
-        "writes planted wrong that passed: {passed:#?}"
-    );
+    Some(passed)
 }
 
 /// Each question of the tally, left unasked as an adapter that does not ask it, fails the first
@@ -1296,15 +1346,54 @@ pub fn each_entry_left_out_fails(make: fn() -> Adapter) {
 
 /// A quiet read, or a check, that answers a refusal in place of its own answer fails: no read of
 /// Rust's builds an error where it is asked for none.
+/// Where the port has none, the plant is held on the made-up library's.
 pub fn a_refusal_from_a_quiet_read_or_a_check_fails(make: fn() -> Adapter) {
     let adapter = &make();
     let mut hub = open_hub(adapter);
-    let asked = asked_by(&hub);
+    let (held, passed) = match quiet_plants(adapter, &mut hub) {
+        Some(found) => found,
+        None => {
+            println!(
+                "NOT HELD: the port has no quiet read and no check, so none of it is planted; the \
+                 plant is held on the made-up library's"
+            );
+            let made = MadeUpHub::new(None);
+            let adapter = made_up::adapter(&made, Unit::Utf16);
+            let mut hub = open_hub_at(&adapter, &made.root(), Plant::default(), None);
+            quiet_plants(&adapter, &mut hub).expect("the made-up library's quiet read")
+        }
+    };
+    println!("{held} quiet reads and checks answered a refusal, each failed");
+    assert!(
+        passed.is_empty(),
+        "quiet reads and checks that refused and passed: {passed:#?}"
+    );
+    assert!(held > 0, "no quiet read or check was planted");
+}
+
+/// The quiet reads and checks planted and held, and those that passed; or none where the adapter
+/// states none. They are picked by the kind of their entry, not by their names.
+pub fn quiet_plants(adapter: &Adapter, hub: &mut Hub) -> Option<(usize, Vec<String>)> {
+    hub.plant = Plant::default();
+    let asked = asked_by(hub);
     let mut passed = Vec::new();
     let mut held = 0;
+    let named: BTreeSet<String> = adapter
+        .formats
+        .iter()
+        .flat_map(|f| {
+            f.quiet_entries()
+                .into_iter()
+                .map(|e| format!("{}: {e}(", f.name()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if named.is_empty() {
+        return None;
+    }
     let quiet = entries(adapter, &asked)
         .into_iter()
-        .filter(|(n, _)| n.contains(": try_") || n.contains(": is_"));
+        .filter(|(n, _)| named.iter().any(|q| n.starts_with(q.as_str())));
     for (name, cases) in quiet {
         let fired = std::rc::Rc::new(std::cell::Cell::new(false));
         let (tallied, seen) = (name.clone(), fired.clone());
@@ -1333,7 +1422,7 @@ pub fn a_refusal_from_a_quiet_read_or_a_check_fails(make: fn() -> Adapter) {
         cases.sort_by_key(|at| all[*at].refused.is_none());
         let mut failed = false;
         for at in &cases {
-            failed = !run::judged(&hub, all[*at]).is_empty();
+            failed = !run::judged(hub, all[*at]).is_empty();
             if fired.get() {
                 break;
             }
@@ -1344,12 +1433,7 @@ pub fn a_refusal_from_a_quiet_read_or_a_check_fails(make: fn() -> Adapter) {
             passed.push(name.clone());
         }
     }
-    println!("{held} quiet reads and checks answered a refusal, each failed");
-    assert!(
-        passed.is_empty(),
-        "quiet reads and checks that refused and passed: {passed:#?}"
-    );
-    assert!(held > 0, "no quiet read or check was planted");
+    Some((held, passed))
 }
 
 /// A ranged read that reads from the larger text's start, or to its end, fails; and so does a

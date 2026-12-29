@@ -14,14 +14,20 @@
 //! the run's digits and letters moved to others of their kind, and where the refusal is the same,
 //! of kind, name, index, count, bound and figures, its words must be the same too. Where they are,
 //! the run is the crate's own wording (a reason's digits, a field's name, `Debug`'s punctuation);
-//! where they differ, it is a fault. No list of the crate's words is kept. A run of no digit or
-//! letter cannot be moved, and one whose every move changes the refusal cannot be told: the run
-//! counts each, under `NOT HELD`.
+//! where they differ, it is a fault. No list of the crate's words is kept. A run of punctuation
+//! is moved mark by mark; where that tells nothing, it is the crate's own only where the refusal
+//! of a text without it holds it (the text moved, the text with the run taken out, or the empty
+//! text), and a copy, a fault, where none does. A run of spaces alone, and a run of letters or
+//! digits whose every move changes the refusal, cannot be told: the run counts each, under
+//! `NOT HELD`.
+//!
+//! The words are read once for the octets they spell, and those are looked for in the input: no
+//! form of the input is built, so a long input costs no more than a short one but for the search.
 //!
 //! The words as a whole are held the same way: the text is asked again with its digits and letters
 //! moved, but the run the refusal points at, and where the refusal is the same its words must be.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
 use super::adapter::Port;
@@ -204,8 +210,7 @@ fn nudged(b: u8) -> u8 {
 /// moved up by one, or down from `9`; every other digit moved to its partner, those after `at`,
 /// those before it; the letters moved; both; and the last octet alone. A read that judges a field
 /// by its value is given others of a like value, so that it refuses as it did.
-pub fn alterations(octets: &[u8], at: Option<usize>) -> Vec<Vec<u8>> {
-    let mut out: Vec<Vec<u8>> = Vec::new();
+pub fn alterations(octets: &[u8], at: Option<usize>) -> impl Iterator<Item = Vec<u8>> + '_ {
     let alnum = |i: usize| octets.get(i).is_some_and(|b| b.is_ascii_alphanumeric());
     let (kept_from, kept_to) = match at {
         Some(at) if alnum(at) => {
@@ -223,45 +228,49 @@ pub fn alterations(octets: &[u8], at: Option<usize>) -> Vec<Vec<u8>> {
         None => (usize::MAX, usize::MAX),
     };
     let at_ = at.unwrap_or(usize::MAX);
-    let last_digit =
-        |i: usize| octets[i].is_ascii_digit() && !octets.get(i + 1).is_some_and(u8::is_ascii_digit);
-    for run in [true, false] {
-        let kept = |i: usize| {
-            if run {
-                (kept_from..kept_to).contains(&i)
-            } else {
-                i == at_
-            }
-        };
-        let mut push = |moves: &dyn Fn(usize, u8) -> Option<u8>| {
-            let altered: Vec<u8> = octets
-                .iter()
-                .enumerate()
-                .map(|(i, b)| {
-                    if kept(i) {
-                        *b
-                    } else {
-                        moves(i, *b).unwrap_or(*b)
-                    }
-                })
-                .collect();
-            if altered != octets && !out.contains(&altered) {
-                out.push(altered);
-            }
-        };
-        push(&|i, b| last_digit(i).then(|| if b > b'0' { b - 1 } else { b + 1 }));
-        push(&|i, b| last_digit(i).then(|| if b < b'9' { b + 1 } else { b - 1 }));
-        push(&|_, b| b.is_ascii_digit().then(|| moved(b)));
-        if let Some(at) = at {
-            push(&|i, b| (i > at && b.is_ascii_digit()).then(|| moved(b)));
-            push(&|i, b| (i < at && b.is_ascii_digit()).then(|| moved(b)));
+    let last = octets.len().saturating_sub(1);
+    // Each made only when the one before it told nothing: a long text is copied once a try.
+    let mut made: Vec<Vec<u8>> = Vec::new();
+    (0..16).filter_map(move |n| {
+        let run = n < 8;
+        let which = n % 8;
+        if (which == 3 || which == 4) && at.is_none() {
+            return None;
         }
-        push(&|_, b| b.is_ascii_alphabetic().then(|| moved(b)));
-        push(&|_, b| b.is_ascii_alphanumeric().then(|| moved(b)));
-        let last = octets.len().saturating_sub(1);
-        push(&|i, b| (i == last && b.is_ascii_alphanumeric()).then(|| moved(b)));
-    }
-    out
+        let last_digit = |i: usize| {
+            octets[i].is_ascii_digit() && !octets.get(i + 1).is_some_and(u8::is_ascii_digit)
+        };
+        let altered: Vec<u8> = octets
+            .iter()
+            .enumerate()
+            .map(|(i, &b)| {
+                let kept = if run {
+                    (kept_from..kept_to).contains(&i)
+                } else {
+                    i == at_
+                };
+                if kept {
+                    return b;
+                }
+                let moved_to = match which {
+                    0 => last_digit(i).then(|| if b > b'0' { b - 1 } else { b + 1 }),
+                    1 => last_digit(i).then(|| if b < b'9' { b + 1 } else { b - 1 }),
+                    2 => b.is_ascii_digit().then(|| moved(b)),
+                    3 => (i > at_ && b.is_ascii_digit()).then(|| moved(b)),
+                    4 => (i < at_ && b.is_ascii_digit()).then(|| moved(b)),
+                    5 => b.is_ascii_alphabetic().then(|| moved(b)),
+                    6 => b.is_ascii_alphanumeric().then(|| moved(b)),
+                    _ => (i == last && b.is_ascii_alphanumeric()).then(|| moved(b)),
+                };
+                moved_to.unwrap_or(b)
+            })
+            .collect();
+        if altered == octets || made.contains(&altered) {
+            return None;
+        }
+        made.push(altered.clone());
+        Some(altered)
+    })
 }
 
 /// The alterations of a run of octets, tried in turn, that move it and nothing else: every digit
@@ -366,6 +375,250 @@ pub fn octet_forms(window: &[u8]) -> Vec<String> {
     forms
 }
 
+/// The characters the words spell by the forms of `character_forms`: each character of the words
+/// outside printable ASCII, as itself (but a pretty `Debug`'s line breaks); Rust's escapes of a
+/// line break, a tab, a carriage return and NUL; `\u{..}` in either case; UTF-16's `\u....`, a
+/// pair of surrogates as one; `U+....` and `u+....`; `#` and a decimal code point; and `&#x..;`.
+/// A figure the forms hold as a prefix of a longer run of digits is read at each length.
+pub fn chars_spelt(words: &str, pretty: bool) -> BTreeSet<char> {
+    let mut out = BTreeSet::new();
+    let b = words.as_bytes();
+    for c in words.chars() {
+        // A pretty `Debug` breaks its own lines.
+        let own_break = pretty && c == '\n';
+        if !(' '..='~').contains(&c) && !own_break {
+            out.insert(c);
+        }
+    }
+    let run = |at: usize, radix: u32| -> &str {
+        let len = b[at.min(b.len())..]
+            .iter()
+            .take_while(|d| char::from(**d).is_digit(radix))
+            .count();
+        &words[at.min(b.len())..at.min(b.len()) + len]
+    };
+    let prefixes = |digits: &str, radix: u32, least: usize, out: &mut BTreeSet<char>| {
+        for k in least..=digits.len().min(8) {
+            if let Some(c) = u32::from_str_radix(&digits[..k], radix)
+                .ok()
+                .and_then(char::from_u32)
+            {
+                out.insert(c);
+            }
+        }
+    };
+    let unit = |at: usize| -> Option<u32> {
+        let hex = b.get(at..at + 6)?;
+        if hex[0] != b'\\' || hex[1] != b'u' {
+            return None;
+        }
+        u32::from_str_radix(std::str::from_utf8(&hex[2..]).ok()?, 16).ok()
+    };
+    for i in 0..b.len() {
+        match b[i] {
+            b'\\' => match b.get(i + 1) {
+                Some(b'n') => {
+                    out.insert('\n');
+                }
+                Some(b't') => {
+                    out.insert('\t');
+                }
+                Some(b'r') => {
+                    out.insert('\r');
+                }
+                Some(b'0') => {
+                    out.insert('\0');
+                }
+                Some(b'u') if b.get(i + 2) == Some(&b'{') => {
+                    let digits = run(i + 3, 16);
+                    if b.get(i + 3 + digits.len()) == Some(&b'}') {
+                        prefixes(digits, 16, digits.len(), &mut out);
+                    }
+                }
+                Some(b'u') => {
+                    if let Some(first) = unit(i) {
+                        match (first, unit(i + 6)) {
+                            (0xD800..=0xDBFF, Some(second @ 0xDC00..=0xDFFF)) => {
+                                let n = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
+                                out.extend(char::from_u32(n));
+                            }
+                            _ => out.extend(char::from_u32(first)),
+                        }
+                    }
+                }
+                _ => {}
+            },
+            b'U' | b'u' if b.get(i + 1) == Some(&b'+') => {
+                prefixes(run(i + 2, 16), 16, 4, &mut out);
+            }
+            b'#' => prefixes(run(i + 1, 10), 10, 1, &mut out),
+            b'&' if b.get(i + 1..i + 3) == Some(b"#x") => {
+                let digits = run(i + 3, 16);
+                if b.get(i + 3 + digits.len()) == Some(&b';') {
+                    prefixes(digits, 16, digits.len(), &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether the words spell three octets of an item, one of them outside printable ASCII, in a
+/// form `octet_forms` lists. The words are read for what they spell once, and each three octets
+/// of that with one outside printable ASCII is looked for in the items: the cost is the words',
+/// which are short, and not the input's, which may be long.
+fn spells_octets_of(words: &str, items: &[Item]) -> bool {
+    let printable = |b: &u8| (0x20..=0x7E).contains(b);
+    octets_spelt(words).iter().any(|spelt| {
+        spelt
+            .windows(3)
+            .any(|w| !w.iter().all(printable) && items.iter().any(|i| contains(&i.octets, w)))
+    })
+}
+
+/// The runs of octets the words spell by the forms of `octet_forms`: Rust's escapes with `\x..`
+/// in either case, two base16 digits each in either case joined by nothing, a space, or a comma
+/// and a space, bare or after `0x`, and decimal octets joined by a comma and a space.
+pub fn octets_spelt(words: &str) -> Vec<Vec<u8>> {
+    let b = words.as_bytes();
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let hex = |at: usize| -> Option<u8> {
+        let pair = b.get(at..at + 2)?;
+        u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()
+    };
+    // Rust's escapes, and printable ASCII as itself; anything else ends a run.
+    let mut run: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let (octet, next) = match b[i] {
+            b'\\' => match b.get(i + 1) {
+                Some(b'x' | b'X') => match hex(i + 2) {
+                    Some(o) => (Some(o), i + 4),
+                    None => (None, i + 1),
+                },
+                Some(b'n') => (Some(b'\n'), i + 2),
+                Some(b'r') => (Some(b'\r'), i + 2),
+                Some(b't') => (Some(b'\t'), i + 2),
+                Some(b'0') => (Some(0), i + 2),
+                Some(c @ (b'\\' | b'\'' | b'"')) => (Some(*c), i + 2),
+                _ => (None, i + 1),
+            },
+            c @ 0x20..=0x7E => (Some(c), i + 1),
+            _ => (None, i + 1),
+        };
+        match octet {
+            Some(o) => run.push(o),
+            None => {
+                if run.len() >= 3 {
+                    out.push(std::mem::take(&mut run));
+                }
+                run.clear();
+            }
+        }
+        i = next;
+    }
+    if run.len() >= 3 {
+        out.push(run);
+    }
+    // Base16 pairs, each joiner and prefix read greedily. Bare and joined by nothing, from each
+    // start of a run of digits and the place after it, which between them reach every pair of the
+    // run; joined by a space or a comma, from the pair that ends a run, as the first pair of a
+    // list may close a longer run; after `0x`, from each `0x`.
+    let is_hex = |at: usize| b.get(at).is_some_and(u8::is_ascii_hexdigit);
+    for start in 0..b.len() {
+        let starts = is_hex(start) && (start == 0 || !is_hex(start - 1));
+        let second =
+            is_hex(start) && start > 0 && is_hex(start - 1) && !(start > 1 && is_hex(start - 2));
+        let closes = is_hex(start) && is_hex(start + 1) && !is_hex(start + 2);
+        let prefixed = b.get(start..start + 2) == Some(b"0x");
+        for prefix in ["", "0x"] {
+            for join in ["", " ", ", "] {
+                let from = match (prefix.is_empty(), join.is_empty()) {
+                    (true, true) => starts || second,
+                    (true, false) => closes,
+                    (false, _) => prefixed,
+                };
+                if !from {
+                    continue;
+                }
+                let mut at = start;
+                let mut octets = Vec::new();
+                loop {
+                    if !octets.is_empty() {
+                        match b.get(at..at + join.len()) {
+                            Some(j) if j == join.as_bytes() => at += join.len(),
+                            _ => break,
+                        }
+                    }
+                    match b.get(at..at + prefix.len()) {
+                        Some(p) if p == prefix.as_bytes() => at += prefix.len(),
+                        _ => break,
+                    }
+                    match hex(at) {
+                        Some(o) => octets.push(o),
+                        None => break,
+                    }
+                    at += 2;
+                }
+                if octets.len() >= 3 {
+                    out.push(octets);
+                }
+            }
+        }
+    }
+    // Decimal octets, joined by a comma and a space: the first the last one to three digits of
+    // its run, as a list may follow a longer number, and the last the first one to three digits
+    // of its run, as one may follow the list; each reading of the two ends is a run of its own.
+    let digits = |from: usize| {
+        let mut to = from;
+        while to < b.len() && b[to].is_ascii_digit() {
+            to += 1;
+        }
+        to
+    };
+    let octet = |text: &str| text.parse::<u8>().ok();
+    for start in 0..b.len() {
+        if !b[start].is_ascii_digit() || (start > 0 && b[start - 1].is_ascii_digit()) {
+            continue;
+        }
+        let end = digits(start);
+        if b.get(end..end + 2) != Some(b", ") {
+            continue;
+        }
+        for first in 1..=3.min(end - start) {
+            let Some(head) = octet(&words[end - first..end]) else {
+                continue;
+            };
+            let mut octets = vec![head];
+            let mut at = end;
+            while b.get(at..at + 2) == Some(b", ") && b.get(at + 2).is_some_and(u8::is_ascii_digit)
+            {
+                let from = at + 2;
+                at = digits(from);
+                // A shorter start of the run ends the list.
+                for last in 1..(at - from).min(4) {
+                    if let Some(o) = octet(&words[from..from + last]) {
+                        let mut ended = octets.clone();
+                        ended.push(o);
+                        if ended.len() >= 3 {
+                            out.push(ended);
+                        }
+                    }
+                }
+                match octet(&words[from..at]) {
+                    Some(o) => octets.push(o),
+                    None => break,
+                }
+                if octets.len() >= 3 {
+                    out.push(octets.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Whether every place the words hold the run lies within a figure of the refusal the words
 /// spell whole, as a part of a bound's text: the figure's, and none of the input's own.
 fn within_figures(words: &[u8], run: &[u8], figures: &BTreeSet<Vec<u8>>) -> bool {
@@ -453,11 +706,19 @@ fn shared_runs(input: &[u8], words: &[u8]) -> Vec<(usize, usize)> {
     if input.len() < 3 || words.len() < 3 {
         return Vec::new();
     }
-    let grams: HashSet<&[u8]> = words.windows(3).collect();
+    // The words' runs of three, sorted, and the octets they begin with: no hash of each place of
+    // the input, which may be long.
+    let mut grams: Vec<&[u8]> = words.windows(3).collect();
+    grams.sort_unstable();
+    grams.dedup();
+    let mut first = [false; 256];
+    for g in &grams {
+        first[usize::from(g[0])] = true;
+    }
     let mut out = Vec::new();
     let mut i = 0;
     while i + 3 <= input.len() {
-        if !grams.contains(&input[i..i + 3]) {
+        if !first[usize::from(input[i])] || grams.binary_search(&&input[i..i + 3]).is_err() {
             i += 1;
             continue;
         }
@@ -515,8 +776,8 @@ pub fn leak_faults(
         .collect();
     let mut kinds = Vec::new();
     for (k, item) in source.items.iter().enumerate() {
-        let tried = alterations(&item.octets, item.at);
-        if tried.is_empty() {
+        let mut tried = alterations(&item.octets, item.at).peekable();
+        if tried.peek().is_none() {
             kinds.push(NOTHING[of]);
             continue;
         }
@@ -575,39 +836,26 @@ pub fn leak_faults(
     {
         figure(f);
     }
-    let mut characters: Vec<(char, Vec<String>)> = Vec::new();
-    let mut windows: Vec<Vec<String>> = Vec::new();
-    for item in &source.items {
-        if let Ok(text) = std::str::from_utf8(&item.octets) {
-            for c in text.chars() {
-                let printable = (' '..='~').contains(&c);
-                if !printable && !stated.contains(c) && !characters.iter().any(|(d, _)| *d == c) {
-                    characters.push((c, character_forms(c)));
-                }
-            }
-        }
-        for window in item.octets.windows(3) {
-            if !window.iter().all(|b| (0x20..=0x7E).contains(b)) {
-                windows.push(octet_forms(window));
-            }
-        }
-    }
+    let texts: Vec<&str> = source
+        .items
+        .iter()
+        .filter_map(|i| std::str::from_utf8(&i.octets).ok())
+        .collect();
     for (what, words) in words_of(port) {
         // Each character outside printable ASCII, as itself or spelt, and each run of three
-        // octets holding one, spelt: none to look for where the input is printable ASCII.
-        for (c, forms) in &characters {
-            let skip = usize::from(*c == '\n' && what == "its pretty Debug");
-            if forms[skip..].iter().any(|f| words.contains(f.as_str())) {
-                fault(
-                    &mut faults,
-                    format!(
-                        "refusal: {what} holds a character of the input outside printable ASCII"
-                    ),
-                );
-                break;
-            }
+        // octets holding one, spelt: the words are read for what they spell, and that is looked
+        // for in the input.
+        let pretty = what == "its pretty Debug";
+        let held = chars_spelt(words, pretty).into_iter().any(|c| {
+            !(' '..='~').contains(&c) && !stated.contains(c) && texts.iter().any(|t| t.contains(c))
+        });
+        if held {
+            fault(
+                &mut faults,
+                format!("refusal: {what} holds a character of the input outside printable ASCII"),
+            );
         }
-        if windows.iter().flatten().any(|f| words.contains(f.as_str())) {
+        if spells_octets_of(words, &source.items) {
             fault(
                 &mut faults,
                 format!("refusal: {what} holds the octets of the input, spelt"),
@@ -671,14 +919,43 @@ pub fn leak_faults(
                             *b = punctuation_moved(*b);
                         }
                         let other = again(k, &altered);
-                        match other {
-                            Some(other)
-                                if hub.on("the words are the crate's own")
-                                    && moves(&other, &altered) =>
-                            {
-                                leaks(&mut faults)
+                        if let Some(other) = &other {
+                            if hub.on("the words are the crate's own") && moves(other, &altered) {
+                                leaks(&mut faults);
+                                continue;
                             }
-                            _ => note(RUN_UNMOVED),
+                        }
+                        // A move cannot tell a run of punctuation the words copy from one that is
+                        // their own, as `:` of `HH:MM:SS`: it is their own where the refusal of a
+                        // text without it holds it, the text moved, the text without the run, or
+                        // no text; a copy where none does. Spaces alone are left to the move.
+                        if !run.iter().any(|b| PUNCTUATION.contains(b)) {
+                            note(RUN_UNMOVED);
+                            continue;
+                        }
+                        let mut without = item.octets[..from].to_vec();
+                        without.extend_from_slice(&item.octets[to..]);
+                        let holds = |other: &Port| {
+                            words_of(other)
+                                .iter()
+                                .any(|(_, w)| contains(w.as_bytes(), run))
+                        };
+                        let own = other.iter().filter(|_| !contains(&altered, run)).any(holds)
+                            || [without, Vec::new()]
+                                .iter()
+                                .filter(|t| !contains(t, run))
+                                .any(|t| again(k, t).is_some_and(|o| holds(&o)));
+                        if own || !hub.on("the words are the crate's own") {
+                            note(RUN_UNMOVED);
+                        } else {
+                            fault(
+                                &mut faults,
+                                format!(
+                                    "refusal: {what} holds a run of punctuation of {}, which no \
+                                     refusal of a text without it holds",
+                                    item.what
+                                ),
+                            );
                         }
                         continue;
                     }

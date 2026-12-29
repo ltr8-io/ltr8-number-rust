@@ -13,7 +13,63 @@ use super::runner::{Run, Test, asked};
 use super::suite::{Plant, open_hub_at, pin_in};
 
 /// Every test of the reader's own, by its name.
-pub const TESTS: [Test; 22] = [
+pub const TESTS: [Test; 36] = [
+    own(
+        "a_refusal_of_options_is_held_to_the_step_that_gave_it",
+        a_refusal_of_options_is_held_to_the_step_that_gave_it,
+    ),
+    own(
+        "a_long_refused_text_is_held_for_its_spellings_in_under_a_second",
+        a_long_refused_text_is_held_for_its_spellings_in_under_a_second,
+    ),
+    own(
+        "a_run_of_punctuation_no_text_without_it_gives_is_a_copy",
+        a_run_of_punctuation_no_text_without_it_gives_is_a_copy,
+    ),
+    own(
+        "the_functions_of_a_public_module_are_exports",
+        the_functions_of_a_public_module_are_exports,
+    ),
+    own(
+        "a_writer_s_reason_given_by_the_syntax_refusal_is_stated_so",
+        a_writer_s_reason_given_by_the_syntax_refusal_is_stated_so,
+    ),
+    own(
+        "the_value_s_own_writer_is_held_to_no_spelling_out_of_bounds",
+        the_value_s_own_writer_is_held_to_no_spelling_out_of_bounds,
+    ),
+    own(
+        "a_named_port_test_is_a_function_under_test",
+        a_named_port_test_is_a_function_under_test,
+    ),
+    own(
+        "a_format_of_no_entry_fails_unless_a_declaration_skips_it",
+        a_format_of_no_entry_fails_unless_a_declaration_skips_it,
+    ),
+    own(
+        "a_read_the_host_answers_is_stated_so",
+        a_read_the_host_answers_is_stated_so,
+    ),
+    own(
+        "a_port_of_no_write_or_quiet_read_is_held_on_the_made_up_library",
+        a_port_of_no_write_or_quiet_read_is_held_on_the_made_up_library,
+    ),
+    own(
+        "a_format_that_reads_no_text_is_asked_once_and_a_form_is_held_to_its_function",
+        a_format_that_reads_no_text_is_asked_once_and_a_form_is_held_to_its_function,
+    ),
+    own(
+        "a_case_that_asks_the_port_nothing_passes_not",
+        a_case_that_asks_the_port_nothing_passes_not,
+    ),
+    own(
+        "the_value_s_own_writer_is_held_to_no_refusal_of_a_text",
+        the_value_s_own_writer_is_held_to_no_refusal_of_a_text,
+    ),
+    own(
+        "the_standard_format_is_asked_and_not_unasked",
+        the_standard_format_is_asked_and_not_unasked,
+    ),
     own(
         "the_runner_refuses_what_would_run_fewer_tests",
         the_runner_refuses_what_would_run_fewer_tests,
@@ -726,7 +782,12 @@ pub fn a_declaration_and_an_index_cell_are_held_both_ways() {
     );
     let row =
         "| `DIGIT` | `digit-free` | a digit, where the text is to hold none | that character |";
-    for word in super::readme::NO_INDEX {
+    // A cell's word, and the word with words after it that say more of it.
+    let words = super::readme::NO_INDEX
+        .iter()
+        .copied()
+        .chain(["none: the reason names no position"]);
+    for word in words {
         let planted = made_up::README.replace(row, &row.replace("that character", word));
         assert_ne!(planted, made_up::README);
         let hub = MadeUpHub::new(Some(&planted));
@@ -1088,6 +1149,14 @@ pub fn a_value_function_handed_a_part_of_the_text_or_none_is_held() {
 /// Each hold a port may have nothing to hold by is proved on the made-up library: its plant fails
 /// with the hold on and passes with it off.
 pub fn the_holds_proved_on_the_made_up_library_are_proved() {
+    // Holds a port may give nothing to prove by: a refusal of one kind alone, no quiet read or
+    // check, and no write refused.
+    for hold in ["the kind", "the answer's kind", "the sinks answer alike"] {
+        assert!(
+            super::mutants::made_up_proof(hold).is_some(),
+            "the made-up library proves no {hold:?}"
+        );
+    }
     for (hold, by, proof) in super::mutants::MADE_UP_PROOFS {
         assert!(proof(), "{hold}: {by} proves nothing");
     }
@@ -1154,5 +1223,684 @@ pub fn a_read_of_a_form_and_a_read_of_its_value_are_held_apart() {
             .iter()
             .any(|f| f.contains("states no value of a form")),
         "a read of the form with no value of one passed: {faults:?}"
+    );
+}
+
+/// A format of no entry, whose cases run, is a fault; and a declaration that skips its every case
+/// is lawful, and not held answered by the cases nothing asks.
+pub fn a_format_of_no_entry_fails_unless_a_declaration_skips_it() {
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters-more-than");
+    adapter
+        .formats
+        .push(made_up::of_no_entry("letters-more-than"));
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let line = run::run(&opened, true);
+    assert!(
+        line.faults
+            .iter()
+            .any(|f| f.contains("the format letters-more-than states no read")),
+        "a format of no entry passed: {}",
+        line.text()
+    );
+    adapter.own = vec![("no_letters", |c| c.format == "letters-more-than")];
+    adapter.declared = vec![("no_letters", "a plant: the port has no function of it")];
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let line = run::run(&opened, true);
+    assert!(line.skipped.get("no_letters").is_some_and(|n| *n > 0));
+    for words in ["declares the port lacks no_letters", "states no read"] {
+        assert!(
+            !line.faults.iter().any(|f| f.contains(words)),
+            "a format of no entry that a declaration skips: {}",
+            line.text()
+        );
+    }
+}
+
+/// A read the host's `str` answers is stated so, passes, and is listed under `NOT HELD`; a type
+/// of the crate stated as the host's is a fault.
+pub fn a_read_the_host_answers_is_stated_so() {
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters");
+    adapter.formats.push(made_up::letters_by_host::<str>());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let line = run::run(&opened, true);
+    // The figures of the made-up adapter's counts are of its own statement, which this changes.
+    assert!(
+        line.failed.is_empty(),
+        "a read of the host's: {}",
+        line.text()
+    );
+    let faults = super::surface::surface_faults(&opened);
+    assert!(faults.is_empty(), "a read of the host's: {faults:?}");
+    assert!(
+        run::notes(&opened, &line)
+            .iter()
+            .any(|n| n.contains("letters is answered by the host's `str::bytes`")),
+        "no note of the host's read"
+    );
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters");
+    adapter
+        .formats
+        .push(made_up::letters_by_host::<super::made_up_lib::OctetReader>());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let faults = super::surface::surface_faults(&opened);
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("the host's, which is a type of the crate")),
+        "a type of the crate stated as the host's passed: {faults:?}"
+    );
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters");
+    adapter
+        .formats
+        .push(made_up::letters_by_host_of_the_crate());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let faults = super::surface::surface_faults(&opened);
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("the host's, and the crate has an item letters_with")),
+        "a read of the crate stated as the host's passed: {faults:?}"
+    );
+}
+
+/// A port of no write and no quiet read or check plants none of its own; the plants are held on
+/// the made-up library's, which has each.
+pub fn a_port_of_no_write_or_quiet_read_is_held_on_the_made_up_library() {
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter
+        .formats
+        .retain(|f| ["letters", "letters-more-than"].contains(&f.name()));
+    let mut opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    assert!(super::hub_tests::write_plants_passed(&mut opened).is_none());
+    assert!(super::hub_tests::quiet_plants(&adapter, &mut opened).is_none());
+    let note = super::hub_tests::no_write_note(&adapter);
+    assert!(note.contains("the port has no write"), "{note}");
+    // A port whose adapter states a write no case asks is said to state it.
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "octet");
+    adapter.formats.push(made_up::octet_shown());
+    let note = super::hub_tests::no_write_note(&adapter);
+    assert!(
+        note.contains("the adapter states the writes ") && note.contains("octet: "),
+        "{note}"
+    );
+    // A hub of its own: the run made once is kept by the checkout's place.
+    let whole = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&whole, Unit::Utf16);
+    let mut opened = open_hub_at(&adapter, &whole.root(), Plant::default(), None);
+    let passed = super::hub_tests::write_plants_passed(&mut opened);
+    assert_eq!(passed, Some(Vec::new()), "the made-up library's write");
+    let quiet = super::hub_tests::quiet_plants(&adapter, &mut opened);
+    // Picked by the kind of the entry: `try_utf8_text` and `valid_utf8`, each of three forms,
+    // the check's name of no prefix a quiet read's has.
+    assert!(
+        quiet
+            .as_ref()
+            .is_some_and(|(held, passed)| *held == 6 && passed.is_empty()),
+        "the made-up library's quiet read and check: {quiet:?}"
+    );
+}
+
+/// A format that reads no text asks each read once, of no text, and holds its answer; and a read
+/// stated of a form of the text its function takes not is a fault.
+pub fn a_format_that_reads_no_text_is_asked_once_and_a_form_is_held_to_its_function() {
+    use super::json::Text;
+    use super::suite::Case;
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters-more-than");
+    adapter
+        .formats
+        .push(made_up::letters_more_than_of_no_text());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let case = |accepted: bool| Case {
+        id: "no-text.letters-more-than.1".into(),
+        format: "letters-more-than".into(),
+        input: Some(Text::of("")),
+        options: serde_json::json!({ "max": -1 }).as_object().cloned(),
+        accepted: Some(serde_json::Value::Bool(accepted)),
+        ..Case::default()
+    };
+    assert_eq!(run::judged(&opened, &case(true)), Vec::<String>::new());
+    assert!(
+        opened
+            .tally
+            .borrow()
+            .case
+            .contains_key("letters-more-than: letters_more_than(no text)"),
+        "the read of no text was not asked: {:?}",
+        opened.tally.borrow().case
+    );
+    assert!(
+        !run::judged(&opened, &case(false)).is_empty(),
+        "a wrong answer of no text passed"
+    );
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters");
+    adapter.formats.push(made_up::letters_of_octets());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let faults = super::surface::surface_faults(&opened);
+    assert!(
+        faults.iter().any(|f| f.contains(
+            "letters(octets) of letters, a form of the text the function's parameters do not take"
+        )),
+        "a form the function takes not passed: {faults:?}"
+    );
+}
+
+/// A case that asks the port nothing passes not: a value case of which the value's own writer
+/// alone is stated fails, where no test of the port is named; and a case of a stated cause is
+/// counted apart.
+pub fn a_case_that_asks_the_port_nothing_passes_not() {
+    use super::json::Text;
+    use super::suite::Case;
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "octet");
+    adapter.formats.push(made_up::octet_shown());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let case = Case {
+        id: "values.octet.1".into(),
+        format: "octet".into(),
+        value: Some(serde_json::json!(7)),
+        written: Some(Text::of("7")),
+        ..Case::default()
+    };
+    let differs = run::judged(&opened, &case);
+    assert!(
+        differs
+            .iter()
+            .any(|d| d.contains("no write of octet is asked of the value")),
+        "a value case of no write asked passed: {differs:?}"
+    );
+    let adapter = made_up::adapter(&hub, Unit::Utf16);
+    let mut plant = Plant {
+        unstated: true,
+        ..Plant::default()
+    };
+    plant.off.insert("a cause of an adapter");
+    let opened = open_hub_at(&adapter, &hub.root(), plant, None);
+    let line = run::run(&opened, false);
+    let of_options = opened.cases().filter(|c| c.options.is_some()).count() as u64;
+    assert!(of_options > 0);
+    assert_eq!(
+        (line.apart, line.passed),
+        (of_options, line.run - of_options),
+        "the cases of a stated cause: {}",
+        line.text()
+    );
+}
+
+/// The standard format, asked of every case of no option, is asked: named unasked, it is a
+/// fault, and left out of `unasked`, it is none; and a standard of `Default` is no member the
+/// source is held to.
+pub fn the_standard_format_is_asked_and_not_unasked() {
+    for unasked in [false, true] {
+        // A hub of its own for each run, which is kept by the checkout's place.
+        let hub = MadeUpHub::new(None);
+        let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+        adapter.formats.retain(|f| f.name() != "octet");
+        adapter
+            .formats
+            .push(made_up::octet_with_standard("STANDARD", unasked));
+        let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+        let faults = run::run(&opened, true).faults;
+        let named = faults.iter().any(|f| f.contains("STANDARD of octet"));
+        assert_eq!(
+            named, unasked,
+            "the standard named unasked {unasked}: {faults:?}"
+        );
+    }
+    // A standard of the trait `Default`, `default`, is no member the type's source has to hold.
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "octet");
+    adapter
+        .formats
+        .push(made_up::octet_with_standard("default", false));
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let faults = run::run(&opened, true).faults;
+    assert!(
+        !faults.iter().any(|f| f.contains("which the source of")),
+        "the standard of Default: {faults:?}"
+    );
+    // A standard no case of no option reaches is no question asked.
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "letters-more-than");
+    adapter
+        .formats
+        .push(made_up::letters_more_than_with_standard());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let faults = run::run(&opened, true).faults;
+    assert!(
+        faults.iter().any(|f| f
+            .contains("states STANDARD of letters-more-than, which no case of no option reaches")),
+        "a standard no case reaches passed: {faults:?}"
+    );
+}
+
+/// A format written by text asks the value's own writer of each text it reads, and holds it to
+/// no refusal, which only the format gives: the refused texts of `digit-free` pass, and the
+/// writer is declined of them.
+pub fn the_value_s_own_writer_is_held_to_no_refusal_of_a_text() {
+    let hub = MadeUpHub::new(None);
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "digit-free");
+    adapter.formats.push(made_up::digit_free_by_text());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let line = run::run(&opened, false);
+    assert!(
+        line.failed.is_empty(),
+        "a text written by text: {}",
+        line.text()
+    );
+    assert!(
+        line.asked
+            .keys()
+            .any(|k| k.starts_with("digit-free: declined by clone: ")),
+        "the writer was not declined of a refused text: {:?}",
+        line.asked
+    );
+    assert!(
+        line.asked
+            .keys()
+            .any(|k| k.starts_with("digit-free: clone(")),
+        "the writer was asked of no text: {:?}",
+        line.asked
+    );
+}
+
+/// The exports of a crate are the public items of `lib.rs` and of each public module, through
+/// public modules: a function of a `pub mod`, `const` or not, is an export, and one of a private
+/// module or of a `pub(crate)` one's is none. A function of a `char` is known as one.
+pub fn the_functions_of_a_public_module_are_exports() {
+    let dir = super::tool::TempDir::new("public-module");
+    let src = dir.path.join("src");
+    fs::create_dir_all(src.join("inner")).expect("the source's directory");
+    let files = [
+        (
+            "lib.rs",
+            "pub mod field;\npub mod inner;\nmod private;\npub fn root() {}\n",
+        ),
+        (
+            "field.rs",
+            "pub fn is_tchar(c: char) -> bool { c == 'a' }\n\
+             pub const fn is_ows(c: char) -> bool { c == ' ' }\n\
+             pub(crate) fn of_the_crate() {}\npub mod deeper;\n",
+        ),
+        ("field/deeper.rs", "pub fn deepest() {}\n"),
+        ("inner/mod.rs", "pub fn of_inner() {}\npub fn root() {}\n"),
+        ("private.rs", "pub fn of_private() {}\n"),
+    ];
+    for (name, text) in files {
+        let path = src.join(name);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+        fs::write(path, text).expect("a source");
+    }
+    let root = src.to_string_lossy().into_owned();
+    let surface = super::surface::surface(&[root.as_str()]);
+    let exports = &surface.exports;
+    for name in ["root", "is_tchar", "is_ows", "deepest", "of_inner"] {
+        assert!(exports.contains(name), "{name} is no export: {exports:?}");
+    }
+    for name in ["of_the_crate", "of_private", "fn"] {
+        assert!(!exports.contains(name), "{name} is an export: {exports:?}");
+    }
+    // Two modules' functions of one name are one export, which the run lists under NOT HELD.
+    assert_eq!(
+        surface.shared_exports,
+        std::collections::BTreeSet::from(["root".to_string()]),
+        "the names two files export"
+    );
+    // A function of a `char` is asked by a read of a text of one character.
+    for (name, of_char) in [("is_tchar", true), ("is_ows", true), ("root", false)] {
+        assert_eq!(
+            surface.takes_char.contains(name),
+            of_char,
+            "{name}: {:?}",
+            surface.takes_char
+        );
+    }
+}
+
+/// A writer's reason a write gives by the syntax refusal its reads give is held so where the
+/// adapter states it, and fails where it does not; a reason stated that is no writer's reason,
+/// or that no case refuses a write with, is a fault.
+pub fn a_writer_s_reason_given_by_the_syntax_refusal_is_stated_so() {
+    use super::suite::Case;
+    let readme = made_up::README.replace(
+        "No format of this library has a writer's reason.",
+        "| Reason | Of | What is wrong |\n|---|---|---|\n| `DIGIT` | `digit-free` | a digit |",
+    );
+    let hub = MadeUpHub::new(Some(&readme));
+    let case = Case {
+        id: "writes.digit-free.1".into(),
+        format: "digit-free".into(),
+        value: Some(serde_json::json!("a7")),
+        refused: serde_json::json!({"reason": "DIGIT"}).as_object().cloned(),
+        ..Case::default()
+    };
+    let judged = |stated: &[&'static str]| {
+        let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+        adapter.formats.retain(|f| f.name() != "digit-free");
+        adapter.formats.push(made_up::digit_free_writer(stated));
+        let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+        // The hold is the hub's, made when the suite is read.
+        (run::judged(&opened, &case), opened.faults.clone())
+    };
+    let (failed, faults) = judged(&["DIGIT"]);
+    assert!(
+        failed.is_empty(),
+        "a writer's reason stated of the syntax refusal: {failed:?}"
+    );
+    // The made-up hub has no case of a write: the reason stated is refused by none.
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("no case that runs refuses a write of digit-free with it")),
+        "{faults:?}"
+    );
+    // A case that refuses the write with it is held where it runs, and not where a declaration
+    // skips it: here a case of octets, which the capability `octets` marks.
+    let skipped = |declared: bool| {
+        let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+        adapter.formats.retain(|f| f.name() != "digit-free");
+        adapter.formats.push(made_up::digit_free_writer(&["DIGIT"]));
+        if declared {
+            adapter.declared = vec![("octets", "a plant: the octets declared")];
+        }
+        let mut opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+        let mut written = case.clone();
+        written.octets = Some(vec![b'a', b'7']);
+        opened.families[0].cases.push(written);
+        super::listing::writer_syntax_faults(&opened)
+    };
+    assert!(skipped(false).is_empty(), "{:?}", skipped(false));
+    assert!(
+        skipped(true)
+            .iter()
+            .any(|f| f.contains("no case that runs refuses a write of digit-free with it")),
+        "a reason only a skipped case gives passed: {:?}",
+        skipped(true)
+    );
+    let (failed, _) = judged(&[]);
+    assert!(
+        failed.iter().any(|f| f.contains("unwritable")),
+        "a writer's reason given by the syntax refusal, stated not, passed: {failed:?}"
+    );
+    let (_, faults) = judged(&["NOT_DIGIT"]);
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("NOT_DIGIT of digit-free by its syntax refusal, and it is no")),
+        "{faults:?}"
+    );
+}
+
+/// A case's `written` past the format's default `max_length` is a write the format refuses,
+/// which the value's own writer, held to no length of the format, is not asked: its shape and
+/// its judge agree.
+pub fn the_value_s_own_writer_is_held_to_no_spelling_out_of_bounds() {
+    use super::json::Text;
+    use super::suite::Case;
+    let readme = made_up::README.replace(
+        "No refusal of this library is a limit.\n",
+        "No refusal of this library is a limit.\n\n| `max_length` of | Default | Ceiling |\n\
+         |---|---:|---:|\n| `digit-free` | 2 | 16 |\n",
+    );
+    let hub = MadeUpHub::new(Some(&readme));
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    adapter.formats.retain(|f| f.name() != "digit-free");
+    adapter.formats.push(made_up::digit_free_bounded());
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    // Of no option, so that the value's own writer, asked of the format of none, is asked.
+    let case = Case {
+        id: "bounds.digit-free.1".into(),
+        format: "digit-free".into(),
+        input: Some(Text::of("abc")),
+        accepted: Some(serde_json::json!("abc")),
+        written: Some(Text::of("abc")),
+        ..Case::default()
+    };
+    assert_eq!(run::judged(&opened, &case), Vec::<String>::new());
+    let declined = format!("digit-free: declined by clone: {}", super::judge::OF_BOUNDS);
+    assert!(
+        opened.tally.borrow().case.contains_key(&declined),
+        "the value's own writer was not declined: {:?}",
+        opened.tally.borrow().case
+    );
+}
+
+/// A test a decline names is a function under `#[test]`, not a name in a comment or a helper;
+/// and the run lists each such test under `NOT HELD`.
+pub fn a_named_port_test_is_a_function_under_test() {
+    let dir = super::tool::TempDir::new("port-tests");
+    fs::write(
+        dir.path.join("tie.rs"),
+        "// fn holds_nothing_at_all() {}\n\
+         /* #[test] fn in_a_comment() {} */\n\
+         fn helper() {}\n\
+         #[test]\nfn holds_something() { helper() }\n\
+         #[test]\n#[ignore]\npub fn holds_more() {}\n",
+    )
+    .expect("a test file");
+    let found = super::judge::tests_in(&dir.path);
+    let want: std::collections::BTreeSet<String> = ["holds_something", "holds_more"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(found, want);
+    let format = made_up::digit_free_writer(&[]);
+    assert!(
+        format.notes().iter().any(|n| n
+            == "NOT HELD: the values declined are held by holds_the_values_declined of \
+                digit-free, which the run does not judge"),
+        "{:?}",
+        format.notes()
+    );
+}
+
+/// Each form of three octets and of a character the leak hold names is read from words that hold
+/// it; and a refused
+/// text of 64 KB beyond ASCII is judged, the leak hold over every read of it among the rest, in
+/// under a second: the words are read for what they spell, and no form of the text is built.
+pub fn a_long_refused_text_is_held_for_its_spellings_in_under_a_second() {
+    use super::json::Text;
+    use super::leak::{character_forms, chars_spelt, octet_forms, octets_spelt};
+    use super::suite::Case;
+    for window in [[0xC3u8, 0xA9, b'a'], [b'~', 0x80, 0x0A], [0, 1, 0xFF]] {
+        for form in octet_forms(&window) {
+            let words = format!("the words ({form}) end");
+            assert!(
+                octets_spelt(&words)
+                    .iter()
+                    .any(|s| s.windows(3).any(|w| w == window)),
+                "{window:?} spelt {form:?} is not read from the words"
+            );
+            // A form within a longer run of digits, as a substring of the words.
+            let words = format!("the words 1{form}9 end");
+            assert!(
+                octets_spelt(&words)
+                    .iter()
+                    .any(|s| s.windows(3).any(|w| w == window)),
+                "{window:?} spelt {form:?} within a longer run is not read from the words"
+            );
+        }
+    }
+    for words in ["the words 0e2 82 ac end", "the words 1226, 130, 172 end"] {
+        assert!(
+            octets_spelt(words)
+                .iter()
+                .any(|s| s.windows(3).any(|w| w == [0xE2, 0x82, 0xAC])),
+            "e2 82 ac is not read from {words:?}"
+        );
+    }
+    for c in [
+        '\u{e9}',
+        '\n',
+        '\u{1F600}',
+        '\u{7}',
+        '\u{200B}',
+        '\u{10FFFF}',
+    ] {
+        for (at, form) in character_forms(c).iter().enumerate() {
+            let words = format!("the words ({form}) end");
+            assert!(
+                chars_spelt(&words, false).contains(&c),
+                "{c:?} spelt {form:?} is not read from the words"
+            );
+            // A pretty `Debug` breaks its lines: its own line breaks are no character spelt.
+            let pretty = chars_spelt(&words, true).contains(&c);
+            assert_eq!(
+                pretty,
+                !(c == '\n' && at == 0),
+                "{c:?} spelt {form:?}, pretty"
+            );
+        }
+    }
+    let hub = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&hub, Unit::Utf16);
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let text = format!("{}7", "\u{e9}".repeat(32_768));
+    let case = Case {
+        id: "long.digit-free.1".into(),
+        format: "digit-free".into(),
+        input: Some(Text::of(&text)),
+        refused: serde_json::json!({"reason": "DIGIT", "index": 32_768})
+            .as_object()
+            .cloned(),
+        ..Case::default()
+    };
+    let started = std::time::Instant::now();
+    let failed = run::judged(&opened, &case);
+    let took = started.elapsed();
+    assert!(failed.is_empty(), "the long text: {failed:?}");
+    assert!(
+        took < std::time::Duration::from_secs(1),
+        "a refused text of 64 KB took {took:?}"
+    );
+}
+
+/// A refusal's words that hold a run of the input's punctuation, which a move of it cannot tell,
+/// copy it where no refusal of a text without it holds it, and are the crate's own where one
+/// does.
+pub fn a_run_of_punctuation_no_text_without_it_gives_is_a_copy() {
+    use super::adapter::{Kind, Port, Said};
+    use super::leak::{Item, Of, Source, leak_faults};
+    use super::suite::Case;
+    let port = |words: &str| Port {
+        said: Said::new(Kind::Syntax, "TILDE"),
+        type_name: "made_up::TildeError",
+        variant: "Tilde".into(),
+        display: words.to_string(),
+        debug: format!("Tilde({words:?})"),
+        pretty: format!("Tilde(\n    {words:?},\n)"),
+        fields: Vec::new(),
+        sourceless: true,
+    };
+    let hub = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&hub, Unit::Utf16);
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let case = Case {
+        id: "tilde.digit-free.1".into(),
+        format: "digit-free".into(),
+        ..Case::default()
+    };
+    let source = || Source {
+        items: vec![Item {
+            octets: b"x~~/".to_vec(),
+            what: "the text read",
+            at: Some(1),
+        }],
+        of: Of::Read,
+    };
+    // The port refuses only a text of a tilde, its words holding the text's run of marks; the
+    // run moved, or taken out, is read.
+    let copied = |t: &[u8]| {
+        let marks: String = String::from_utf8_lossy(t)
+            .chars()
+            .filter(|c| "~/".contains(*c))
+            .collect();
+        t.contains(&b'~')
+            .then(|| port(&format!("a tilde begins no escape: {marks}")))
+    };
+    let faults = leak_faults(
+        &opened,
+        &case,
+        &copied(b"x~~/").expect("a refusal"),
+        &source(),
+        &|_, t| copied(t),
+    );
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("holds a run of punctuation of the text read")),
+        "a run of punctuation copied passed: {faults:?}"
+    );
+    // The words fixed, as a format's own example: every text refused holds them.
+    let fixed = || port("a tilde begins ~0 or ~1, as in a~~/b");
+    let faults = leak_faults(&opened, &case, &fixed(), &source(), &|_, _| Some(fixed()));
+    assert!(
+        faults.is_empty(),
+        "the crate's own words failed: {faults:?}"
+    );
+}
+
+/// A refusal of options by a step before the factory, as a profile made before the format, is
+/// held to the types the adapter states of that step, and the factory's to its own type alone:
+/// a step's type given by the factory fails, a step's refusal of a type stated of the factory
+/// alone fails, and a step stated that refused no case's options is a fault.
+pub fn a_refusal_of_options_is_held_to_the_step_that_gave_it() {
+    use super::suite::Case;
+    let case = Case {
+        id: "steps.letters-more-than.1".into(),
+        format: "letters-more-than".into(),
+        options: serde_json::json!({"max": -1}).as_object().cloned(),
+        input: Some(super::json::Text::of("abc")),
+        refused: serde_json::json!({"options": true}).as_object().cloned(),
+        ..Case::default()
+    };
+    let judged = |by_step: bool, stated: &[(&'static str, &'static str)], factory| {
+        let hub = MadeUpHub::new(None);
+        let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+        adapter.formats.retain(|f| f.name() != "letters-more-than");
+        adapter
+            .formats
+            .push(made_up::letters_more_than_refused(by_step, stated, factory));
+        let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+        (run::judged(&opened, &case), run::run(&opened, true).faults)
+    };
+    let profile = [("profile", "TextError")];
+    let (failed, _) = judged(true, &profile, "OctetError");
+    assert!(failed.is_empty(), "a step's refusal stated: {failed:?}");
+    let (failed, _) = judged(true, &[("length", "TextError")], "TextError");
+    assert!(
+        failed.iter().any(|f| f.contains("of the step profile")),
+        "a step's refusal stated of another step, and of the factory, passed: {failed:?}"
+    );
+    let (failed, _) = judged(false, &profile, "OctetError");
+    assert!(
+        failed
+            .iter()
+            .any(|f| f.contains("the adapter states OctetError")),
+        "the factory's refusal of a step's type passed: {failed:?}"
+    );
+    let (failed, _) = judged(false, &[], "TextError");
+    assert!(failed.is_empty(), "the factory's refusal: {failed:?}");
+    // The made-up hub has no case of options refused: the step stated refused none.
+    let (_, faults) = judged(false, &profile, "TextError");
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("of the step profile of letters-more-than, and no case's")),
+        "a step that refused no case passed: {faults:?}"
     );
 }

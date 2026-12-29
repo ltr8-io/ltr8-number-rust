@@ -23,8 +23,11 @@ pub struct Format<F, V> {
     pub listing: Listing,
     /// The format made from a case's options, or its refusal of them, as data.
     pub make: fn(Option<&Options>) -> Made<F>,
-    /// The short name of the type a refusal of options is.
+    /// The short name of the type a refusal of options is, of the factory that makes the format.
     pub options_refusal: &'static str,
+    /// Each step before the factory that may refuse the options, by its name, with the short name
+    /// of its refusal's type: a profile made before the format.
+    pub step_refusals: Vec<(&'static str, &'static str)>,
     /// The format of no option, by its name: `STANDARD`.
     pub standard: Option<(&'static str, F)>,
     /// The format built again from its accessors, where it has them.
@@ -55,6 +58,8 @@ pub struct Format<F, V> {
     pub limit_bound: Option<fn(&str, &Case) -> Option<Json>>,
     /// Each writer's reason the port gives by its limit refusal, with that limit.
     pub writer_limits: Vec<(&'static str, &'static str)>,
+    /// Each writer's reason the port gives by its syntax refusal, the type its reads refuse with.
+    pub writer_syntax: Vec<&'static str>,
     /// The options of a read again, as the README sets them, of the case's less those left out.
     pub read_again: fn(Options) -> Options,
     /// The digits of the run a bound of a run of digits bounds, in a text written.
@@ -90,6 +95,7 @@ impl<F, V> Format<F, V> {
             listing,
             make,
             options_refusal: "",
+            step_refusals: Vec::new(),
             standard: None,
             rebuilt: None,
             receiver: None,
@@ -104,6 +110,7 @@ impl<F, V> Format<F, V> {
             default_figures: Vec::new(),
             limit_bound: None,
             writer_limits: Vec::new(),
+            writer_syntax: Vec::new(),
             read_again: |options| options,
             digit_run: None,
             around: Vec::new(),
@@ -134,6 +141,10 @@ pub trait Asks {
     /// The full name of the type its reads answer.
     fn value_type(&self) -> &'static str;
     fn writer_limits(&self) -> &[(&'static str, &'static str)];
+    fn writer_syntax(&self) -> &[&'static str];
+    fn step_refusals(&self) -> &[(&'static str, &'static str)];
+    /// The writes the adapter states, and the write of a text.
+    fn write_names(&self) -> BTreeSet<&'static str>;
     /// Every difference between the port and one case.
     fn judge(&self, hub: &Hub, case: &Case) -> Vec<String>;
     /// What the shape of a case asks, each name with its times, from the case and the adapter's
@@ -148,6 +159,18 @@ pub trait Asks {
     /// The types of the crate the format's statement reaches: its own, its value's, and those
     /// the adapter names.
     fn asked_types(&self) -> Vec<&'static str>;
+    /// Whether it states any read, write or write of a text.
+    fn has_entry(&self) -> bool;
+    /// The names of all its entries and their checks, as the tally begins each question of one.
+    fn entry_names(&self) -> BTreeSet<&'static str>;
+    /// Each read by the form of the text it is given, as the surface names a function's forms:
+    /// `read(&str)`, `read(octets)`.
+    fn read_forms(&self) -> BTreeSet<String>;
+    /// The reads the host's own types answer, each its type's full name and the entry's name.
+    fn host_entries(&self) -> Vec<(&'static str, &'static str)>;
+    /// The names of its entries that answer no refusal: quiet reads and checks, of a read and of
+    /// a write.
+    fn quiet_entries(&self) -> BTreeSet<&'static str>;
 }
 
 /// The refusal the contract asks of an answer.
@@ -412,7 +435,8 @@ fn write_expected<F, V>(
                 };
             }
         }
-        let kind = if facts.writer_reasons.contains(reason) {
+        let kind = if facts.writer_reasons.contains(reason) && !fmt.writer_syntax.contains(&reason)
+        {
             Kind::Unwritable
         } else if facts.limits.contains(reason) {
             Kind::Limit
@@ -849,11 +873,34 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
             Made::Refused(refusal) => {
                 let crate_root = format!("{}::", hub.adapter.crate_name);
                 let own = refusal.type_name.starts_with(&crate_root) && !hub.plant.foreign_options;
-                let named = super::adapter::short_type(refusal.type_name) == self.options_refusal;
+                let short = super::adapter::short_type(refusal.type_name);
+                // A step's type is held to the refusals of that step alone, and the factory's to
+                // its own type alone.
+                let (named, stated) = match refusal.step {
+                    None => (
+                        short == self.options_refusal,
+                        self.options_refusal.to_string(),
+                    ),
+                    Some(step) => {
+                        hub.tally
+                            .borrow_mut()
+                            .note(&self.tallied(&format!("{STEP_REFUSED}{step}")));
+                        let of_step: Vec<&str> = self
+                            .step_refusals
+                            .iter()
+                            .filter(|(s, _)| *s == step)
+                            .map(|(_, t)| *t)
+                            .collect();
+                        (
+                            of_step.contains(&short),
+                            format!("{} of the step {step}", of_step.join(", ")),
+                        )
+                    }
+                };
                 if hub.on("the refusal of options") && !(own && named) {
                     out.push(format!(
-                        "the options were refused by a {}, and the adapter states {}",
-                        refusal.type_name, self.options_refusal
+                        "the options were refused by a {}, and the adapter states {stated}",
+                        refusal.type_name
                     ));
                 }
             }
@@ -1204,11 +1251,21 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
                 if entry.standard_only && !(plain && at == 0) {
                     continue;
                 }
-                if entry.of_value_alone && case.value.is_some() {
-                    self.ask(
-                        hub,
-                        &format!("declined by {}{again}: {OF_VALUE}", entry.name),
-                    );
+                // The value's own writer, which no option bounds, is held to no value case, to no
+                // refusal of a text and to no spelling out of bounds, which only a format gives.
+                let cause = if case.value.is_some() {
+                    Some(OF_VALUE)
+                } else if matches!(want, Writes::Refused(_)) {
+                    Some(if case.refused.is_some() {
+                        OF_REFUSAL
+                    } else {
+                        OF_BOUNDS
+                    })
+                } else {
+                    None
+                };
+                if let (true, Some(cause)) = (entry.of_value_alone, cause) {
+                    self.ask(hub, &format!("declined by {}{again}: {cause}", entry.name));
                     continue;
                 }
                 if entry.of == super::adapter::Of::Parts && !parts_made(entry, value) {
@@ -1873,6 +1930,17 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
         if self.writes.is_empty() {
             out.push(format!("no write of {} is asked of the value", self.name));
         }
+        match self.value_held_by(case, &value) {
+            None => {}
+            Some(Ok(test)) => {
+                self.ask(hub, &format!("{HELD_BY_TEST}{test}"));
+            }
+            Some(Err(())) => out.push(format!(
+                "no write of {} is asked of the value: each is declined, and the adapter names no \
+                 test of the port that holds the values declined",
+                self.name
+            )),
+        }
         self.judge_writes(hub, case, &formats, &value, &fields, &want, "", out);
     }
 
@@ -1886,14 +1954,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
             (None, Some(accepted)) => Want::Accepted(accepted.clone()),
             (None, None) => return,
         };
-        let takes: BTreeSet<Takes> = self.reads.iter().map(|e| e.takes).collect();
-        let forms = forms::forms_of(
-            hub,
-            case.input_str(),
-            case.octets.as_deref(),
-            &takes,
-            &self.around,
-        );
+        let forms = self.forms_of_case(hub, case);
         for form in &forms {
             for (at, f) in formats.iter().enumerate() {
                 for entry in &self.reads {
@@ -1910,6 +1971,51 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
         self.judge_write_text(hub, case, &formats, out);
         self.judge_written(hub, case, &formats, out);
         self.judge_constraint(hub, case, &formats, out);
+    }
+
+    /// Of a value case of which every write is declined, the port's test that holds the values
+    /// declined, or `Err` where the adapter names none the port's tests hold; none where a write
+    /// is asked.
+    fn value_held_by(&self, case: &Case, value: &V) -> Option<Result<&'static str, ()>> {
+        let plain = case.options.is_none();
+        let asked = |e: &&WriteEntry<F, V>| {
+            (!e.standard_only || plain)
+                && !e.of_value_alone
+                && (e.of != super::adapter::Of::Parts || parts_made(e, value))
+        };
+        if self.writes.is_empty() || self.writes.iter().any(|e| asked(&e)) {
+            return None;
+        }
+        Some(
+            self.writes
+                .iter()
+                .filter_map(|e| e.declines_held_by)
+                .find(|t| decline_fault(Some(t)).is_none())
+                .ok_or(()),
+        )
+    }
+
+    /// The forms a case's text is asked in; of a format that reads no text, one form of no text,
+    /// which each read is asked once in, whole.
+    fn forms_of_case(&self, hub: &Hub, case: &Case) -> Vec<Form> {
+        if !self.listing.reads_text {
+            return vec![Form {
+                name: NO_TEXT.to_string(),
+                takes: Takes::Str,
+                buffer: Vec::new(),
+                start: 0,
+                end: 0,
+                ranged: false,
+            }];
+        }
+        let takes: BTreeSet<Takes> = self.reads.iter().map(|e| e.takes).collect();
+        forms::forms_of(
+            hub,
+            case.input_str(),
+            case.octets.as_deref(),
+            &takes,
+            &self.around,
+        )
     }
 
     /// What the making of a format asks, as `made` asks it, and the format made.
@@ -1949,7 +2055,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
         &self,
         value: &V,
         again: &str,
-        (times, plain, of_value): (u64, bool, bool),
+        (times, plain, declined_by): (u64, bool, Option<&'static str>),
         out: &mut BTreeMap<String, u64>,
     ) {
         for entry in &self.writes {
@@ -1957,8 +2063,8 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
                 continue;
             }
             let times = if entry.standard_only { 1 } else { times };
-            if entry.of_value_alone && of_value {
-                let name = format!("declined by {}{again}: {OF_VALUE}", entry.name);
+            if let (true, Some(cause)) = (entry.of_value_alone, declined_by) {
+                let name = format!("declined by {}{again}: {cause}", entry.name);
                 *out.entry(self.tallied(&name)).or_default() += times;
                 continue;
             }
@@ -1984,31 +2090,75 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
 /// format, under its options and their defaults, which the value's own writer is held to none of.
 pub const OF_VALUE: &str = "the value's own writer, which no option bounds, of a value case";
 
+/// Why the value's own writer is not asked of a text a format refuses, whose value is written by
+/// text: the refusal is the format's, which no writer of no option gives.
+pub const OF_REFUSAL: &str =
+    "the value's own writer, which no option bounds, of a text the format refuses";
+
+/// Why the value's own writer is not asked of a spelling out of bounds: the format refuses to
+/// write it for a length of its own, which no writer of no option holds.
+pub const OF_BOUNDS: &str =
+    "the value's own writer, which no option bounds, of a spelling out of the format's bounds";
+
 /// What is wrong with a decline of a write by parts: no test named, or one the port's tests hold
 /// not.
 fn decline_fault(test: Option<&str>) -> Option<String> {
     let Some(test) = test else {
         return Some("the adapter names no test of the port that holds the values declined".into());
     };
-    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let mut dirs = vec![tests];
+    if port_tests().contains(test) {
+        return None;
+    }
+    Some(format!(
+        "the adapter names the test {test}, which no function under #[test] of a file of tests/ \
+         is"
+    ))
+}
+
+/// The functions under `#[test]` of the files of `tests/` but the reader's and the adapter's, in
+/// their source with comments and strings blanked.
+fn port_tests() -> &'static BTreeSet<String> {
+    static TESTS: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
+    TESTS.get_or_init(|| tests_in(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")))
+}
+
+/// The functions under `#[test]` of the Rust files under `dir`, but those of `reader/` and
+/// `hub/`, in their source with comments and strings blanked: a test only named in a comment
+/// is none.
+pub fn tests_in(dir: &std::path::Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut dirs = vec![dir.to_path_buf()];
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
             let name = entry.file_name();
             if path.is_dir() && name != "reader" && name != "hub" {
                 dirs.push(path);
-            } else if path.extension().is_some_and(|e| e == "rs")
-                && std::fs::read_to_string(&path)
-                    .is_ok_and(|text| text.contains(&format!("fn {test}(")))
-            {
-                return None;
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let text = super::surface::blank(&text);
+                for (at, _) in text.match_indices("fn ") {
+                    let before = &text[..at];
+                    if before.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let start = before.rfind(['}', ';', '{']).map_or(0, |p| p + 1);
+                    if !before[start..].contains("#[test]") {
+                        continue;
+                    }
+                    let name: String = text[at + 3..]
+                        .trim_start()
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    out.insert(name);
+                }
             }
         }
     }
-    Some(format!(
-        "the adapter names the test {test}, which no file of tests/ holds"
-    ))
+    out
 }
 
 fn parts_made<F, V>(entry: &WriteEntry<F, V>, value: &V) -> bool {
@@ -2024,6 +2174,15 @@ fn constraint_of(name: &str) -> Options {
 fn entry_gives<F, V>(entry: &ReadEntry<F, V>) -> Gives {
     entry.gives
 }
+
+/// The words of a value case of which every write is declined, held by the port's test named.
+pub const HELD_BY_TEST: &str = "held by a port test: ";
+
+/// The words of the tally of options refused by a step before the factory, by the step's name.
+pub const STEP_REFUSED: &str = "options refused at the step ";
+
+/// The form of a read of a format that reads no text: a function of its options alone.
+pub const NO_TEXT: &str = "no text";
 
 /// A spelling out of bounds.
 struct Spelling {
@@ -2130,7 +2289,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
     fn members_of_others(&self) -> Vec<(&'static str, &'static str)> {
         let mut out = Vec::new();
         for e in &self.reads {
-            if let (Some(ty), false) = (e.member_of, e.standard_only) {
+            if let (Some(ty), false, false) = (e.member_of, e.standard_only, e.host) {
                 let form = match e.takes {
                     Takes::Str => super::surface::STR_FORM,
                     Takes::Octets => super::surface::OCTETS_FORM,
@@ -2156,6 +2315,17 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
     fn writer_limits(&self) -> &[(&'static str, &'static str)] {
         &self.writer_limits
     }
+    fn writer_syntax(&self) -> &[&'static str] {
+        &self.writer_syntax
+    }
+    fn step_refusals(&self) -> &[(&'static str, &'static str)] {
+        &self.step_refusals
+    }
+    fn write_names(&self) -> BTreeSet<&'static str> {
+        let mut out: BTreeSet<&'static str> = self.writes.iter().map(|e| e.name).collect();
+        out.extend(self.write_text.as_ref().map(|e| e.name));
+        out
+    }
 
     fn refusals(&self) -> &[Refusal] {
         &self.refusals
@@ -2173,9 +2343,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
             self.judge_options_refused(hub, case, &mut out);
         } else if case.value.is_some() {
             self.judge_value(hub, case, &mut out);
-        } else if !self.listing.reads_text {
-            let _ = self.asked(hub, case, &mut out);
-        } else if case.input.as_ref().is_some_and(|t| t.lone()) {
+        } else if self.listing.reads_text && case.input.as_ref().is_some_and(|t| t.lone()) {
             out.push(format!(
                 "{} is asked a text that holds a lone surrogate, which no &str holds",
                 self.name
@@ -2244,20 +2412,13 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
             _ => 1,
         };
         if let Some(value) = &value {
-            self.required_writes(value, "", (times, plain, true), &mut out);
+            if let Some(Ok(test)) = self.value_held_by(case, value) {
+                add(&mut out, self.tallied(&format!("{HELD_BY_TEST}{test}")), 1);
+            }
+            self.required_writes(value, "", (times, plain, Some(OF_VALUE)), &mut out);
             return out;
         }
-        if !self.listing.reads_text {
-            return out;
-        }
-        let takes: BTreeSet<Takes> = self.reads.iter().map(|e| e.takes).collect();
-        let forms = forms::forms_of(
-            hub,
-            case.input_str(),
-            case.octets.as_deref(),
-            &takes,
-            &self.around,
-        );
+        let forms = self.forms_of_case(hub, case);
         for form in &forms {
             for entry in &self.reads {
                 if entry.takes != form.takes || (form.ranged && !entry.ranged) {
@@ -2297,7 +2458,10 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
         if self.listing.writes_by_text {
             if let Some(text) = case.input_str() {
                 match (self.value)(&Value::String(text.to_string())) {
-                    Ok(value) => self.required_writes(&value, "", (times, plain, false), &mut out),
+                    Ok(value) => {
+                        let cause = case.refused.is_some().then_some(OF_REFUSAL);
+                        self.required_writes(&value, "", (times, plain, cause), &mut out)
+                    }
                     Err(why) => add(
                         &mut out,
                         self.tallied(&format!("held by no value: {why}")),
@@ -2308,8 +2472,15 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
         } else if let (None, Some(_), Some(_)) = (&case.refused, written, &case.accepted) {
             let read = self.value_read(&made, case, case.input_str());
             if let (Some(value), false) = (read, self.writes.is_empty()) {
-                self.required_writes(&value, "", (times, plain, false), &mut out);
-                match self.spelling(hub, case) {
+                // A spelling out of bounds is a write the format refuses, which the value's own
+                // writer is not asked.
+                let spelling = self.spelling(hub, case);
+                let refused = spelling
+                    .as_ref()
+                    .is_some_and(|s| s.expected.is_some() && hub.on("a spelling out of bounds"));
+                let cause = refused.then_some(OF_BOUNDS);
+                self.required_writes(&value, "", (times, plain, cause), &mut out);
+                match spelling {
                     None => add(&mut out, self.tallied("read back"), 1),
                     Some(spelling) if spelling.past_ceiling => {
                         add(&mut out, self.tallied("written past the ceiling"), 1)
@@ -2317,12 +2488,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
                     Some(spelling) => {
                         if let Some(options) = self.lifted(hub, case, &spelling) {
                             if self.make_chain(hub, Some(&options), &mut out).is_some() {
-                                self.required_writes(
-                                    &value,
-                                    " lifted",
-                                    (1, false, false),
-                                    &mut out,
-                                );
+                                self.required_writes(&value, " lifted", (1, false, None), &mut out);
                                 add(&mut out, self.tallied("read back"), 1);
                             }
                         }
@@ -2344,7 +2510,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
                 match again {
                     None => add(&mut out, self.tallied("read again, nothing read"), 1),
                     Some(value) => {
-                        self.required_writes(&value, " again", (1, false, false), &mut out)
+                        self.required_writes(&value, " again", (1, false, None), &mut out)
                     }
                 }
             }
@@ -2359,6 +2525,16 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
             .filter(|e| !e.standard_only && e.member_of.is_none())
             .map(|e| e.name)
             .collect();
+        // The standard format is asked where a case of no option reaches it, which the run holds,
+        // and not where the adapter names it unasked. `default`, of the trait `Default`, is no
+        // member the type's source has.
+        names.extend(
+            self.standard
+                .as_ref()
+                .map(|(name, _)| *name)
+                .filter(|name| *name != "default")
+                .filter(|name| !self.unasked.iter().any(|(n, _)| n == name)),
+        );
         // Each read by the form of the text it is given, as the surface names the forms.
         let form = |name: &str, form: &str| -> &'static str {
             Box::leak(format!("{name}({form})").into_boxed_str())
@@ -2367,6 +2543,7 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
             .reads
             .iter()
             .filter(|e| !e.standard_only && e.member_of.is_none())
+            .filter(|_| self.listing.reads_text)
         {
             names.insert(form(
                 e.name,
@@ -2398,6 +2575,73 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
         (names, self.unasked.clone())
     }
 
+    fn host_entries(&self) -> Vec<(&'static str, &'static str)> {
+        self.reads
+            .iter()
+            .filter(|e| e.host)
+            .filter_map(|e| e.member_of.map(|ty| (ty, e.name)))
+            .collect()
+    }
+
+    fn read_forms(&self) -> BTreeSet<String> {
+        if !self.listing.reads_text {
+            return BTreeSet::new();
+        }
+        self.reads
+            .iter()
+            .filter(|e| !e.standard_only && e.member_of.is_none())
+            .map(|e| {
+                let form = match e.takes {
+                    Takes::Str => super::surface::STR_FORM,
+                    Takes::Octets => super::surface::OCTETS_FORM,
+                };
+                format!("{}({form})", e.name)
+            })
+            .collect()
+    }
+
+    fn entry_names(&self) -> BTreeSet<&'static str> {
+        let mut out: BTreeSet<&'static str> = self.reads.iter().map(|e| e.name).collect();
+        for e in &self.writes {
+            out.insert(e.name);
+            out.extend(e.check.as_ref().map(|c| c.0));
+        }
+        if let Some(e) = &self.write_text {
+            out.insert(e.name);
+            out.extend(e.check.as_ref().map(|c| c.0));
+        }
+        out
+    }
+
+    fn has_entry(&self) -> bool {
+        !self.reads.is_empty() || !self.writes.is_empty() || self.write_text.is_some()
+    }
+
+    fn quiet_entries(&self) -> BTreeSet<&'static str> {
+        let mut out: BTreeSet<&'static str> = self
+            .reads
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.gives,
+                    Gives::Quiet | Gives::Check | Gives::QuietBorrowed | Gives::QuietByValue
+                )
+            })
+            .map(|e| e.name)
+            .collect();
+        out.extend(
+            self.writes
+                .iter()
+                .filter_map(|e| e.check.as_ref().map(|c| c.0)),
+        );
+        out.extend(
+            self.write_text
+                .iter()
+                .filter_map(|e| e.check.as_ref().map(|c| c.0)),
+        );
+        out
+    }
+
     fn asked_types(&self) -> Vec<&'static str> {
         let mut out = vec![std::any::type_name::<F>(), std::any::type_name::<V>()];
         out.extend(self.reaches.iter().copied());
@@ -2406,6 +2650,25 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
 
     fn notes(&self) -> Vec<String> {
         let mut out = Vec::new();
+        let held_by: BTreeSet<&str> = self
+            .writes
+            .iter()
+            .filter_map(|e| e.declines_held_by)
+            .collect();
+        for test in held_by {
+            out.push(format!(
+                "NOT HELD: the values declined are held by {test} of {}, which the run does not \
+                 judge",
+                self.name
+            ));
+        }
+        for (ty, name) in self.host_entries() {
+            out.push(format!(
+                "NOT HELD: {} is answered by the host's `{ty}::{name}`, which the crate does not \
+                 export",
+                self.name
+            ));
+        }
         for entry in &self.reads {
             if !entry.ranged {
                 out.push(format!(
