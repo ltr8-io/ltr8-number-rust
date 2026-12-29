@@ -407,8 +407,10 @@ fn whole_plants() -> Vec<(&'static str, MakePlant)> {
         (
             "one sink's refusal of a spelling more, which a write's own judgement reads not",
             Box::new(|| Plant {
+                // The sink `Vec<u8>` of a value's write or of a text's: its name ends the
+                // entry's.
                 wrote: Some(Box::new(|tallied, wrote| {
-                    if tallied.contains("(Vec<u8>)") {
+                    if tallied.ends_with("Vec<u8>)") {
                         if let Err(port) = &mut wrote.answer {
                             let planted = Value::from("planted by one sink");
                             port.said.spellings.insert("planted".into(), planted);
@@ -468,7 +470,23 @@ fn names_of(hub: &mut Hub, case: &Case) -> Vec<String> {
 /// The plant that proves a hold, of the cases given, by what it is: the case's own answer, a
 /// plant of every name, or of one name, or a question left out.
 fn proof(hub: &mut Hub, cases: &[Case], at: &[usize], hold: &'static str) -> Option<String> {
-    let sampled = sample(at);
+    // A case of a long text is tried last, as it costs the most to judge: one of thousands of
+    // characters only where no other proves the hold, and never in the sample where a short one
+    // is there to be sampled. The others keep the suite's order, and the long ones go by size.
+    let size = |c: &Case| {
+        c.input.as_ref().map_or(0, |t| t.len())
+            + c.octets.as_ref().map_or(0, Vec::len)
+            + c.value.as_ref().map_or(0, |v| v.to_string().len())
+            + c.written.as_ref().map_or(0, |t| t.len())
+    };
+    let mut at = at.to_vec();
+    at.sort_by_key(|&i| {
+        let n = size(&cases[i]);
+        if n > LONG { (1, n, i) } else { (0, 0, i) }
+    });
+    let at = &at[..];
+    let short = at.partition_point(|&i| size(&cases[i]) <= LONG);
+    let sampled = sample(if short > 0 { &at[..short] } else { at });
     for &i in &sampled {
         if needed(hub, &cases[i], hold) {
             return Some(format!("the suite's own answer, of {}", cases[i].id));
@@ -506,9 +524,12 @@ fn proof(hub: &mut Hub, cases: &[Case], at: &[usize], hold: &'static str) -> Opt
         }
     }
     // A plant of a whole kind, of every case past the sample, until one fails by it: a hold's
-    // proof is not left to which cases a suite happens to sample.
+    // proof is not left to which cases a suite happens to sample. A long case is tried here only
+    // where the hold has no short one, as each costs as much as hundreds under a plant: a hold
+    // no short case proves goes to the made-up library's proof.
     let plants = whole_plants();
-    for &i in at.iter().filter(|i| !sampled.contains(i)) {
+    let past = if short > 0 { &at[..short] } else { at };
+    for &i in past.iter().filter(|i| !sampled.contains(i)) {
         for (what, make) in &plants {
             if kills(hub, &cases[i], hold, make.as_ref()) {
                 return Some(format!("{what}, of {}", cases[i].id));
@@ -520,6 +541,9 @@ fn proof(hub: &mut Hub, cases: &[Case], at: &[usize], hold: &'static str) -> Opt
 
 /// The cases of each hold whose plants of one name are tried.
 const NARROW: usize = 6;
+
+/// The size past which a case is long: its text, octets, value and `written` together.
+const LONG: usize = 256;
 
 /// Each hold of a case, and the cases that consult it.
 fn consulted(hub: &Hub, cases: &[Case]) -> BTreeMap<&'static str, Vec<usize>> {
@@ -774,12 +798,15 @@ pub fn each_hold_turned_off_lets_a_plant_pass(make: fn() -> Adapter) {
     // A hold the port's suite or surface gives nothing to hold by is proved on the made-up
     // library, by a plant there: its proof is not left to what a port happens to hold.
     unproved.retain(|hold| {
-        let Some((_, by, proof)) = MADE_UP_PROOFS.iter().find(|(h, _, _)| h == hold) else {
-            return true;
+        let by = match MADE_UP_PROOFS.iter().find(|(h, _, _)| h == hold) {
+            Some((_, by, proof)) if proof() => by.to_string(),
+            Some(_) => return true,
+            // The plants a port's holds are proved by, of the made-up library's cases.
+            None => match made_up_proof(hold) {
+                Some(by) => by,
+                None => return true,
+            },
         };
-        if !proof() {
-            return true;
-        }
         println!(
             "NOT HELD: the hold {hold:?} is proved on the made-up library alone, the port's suite \
              and surface giving nothing it holds by"
@@ -802,9 +829,27 @@ pub fn each_hold_turned_off_lets_a_plant_pass(make: fn() -> Adapter) {
     );
 }
 
+/// A hold proved on the made-up library by the plants a port's holds are proved by: its suite's
+/// own answers, each plant of a case, and each question left out.
+pub fn made_up_proof(hold: &str) -> Option<String> {
+    use super::adapter::Unit;
+    use super::made_up::{self, MadeUpHub};
+    let made = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&made, Unit::Utf16);
+    let mut hub = open_hub_at(&adapter, &made.root(), Plant::default(), None);
+    let cases: Vec<Case> = hub
+        .cases()
+        .filter(|c| skipped_by(&hub, c).is_none())
+        .cloned()
+        .collect();
+    let holds = consulted(&hub, &cases);
+    let (hold, at) = holds.iter().find(|(h, _)| **h == hold)?;
+    proof(&mut hub, &cases, at, hold)
+}
+
 /// The holds proved on the made-up library, where a port may have nothing they hold by: each
 /// with its plant, which fails with the hold on and passes with it off.
-pub const MADE_UP_PROOFS: [(&str, &str, fn() -> bool); 2] = [
+pub const MADE_UP_PROOFS: [(&str, &str, fn() -> bool); 3] = [
     (
         "the members of a value",
         "a member of Octet left unstated",
@@ -815,7 +860,57 @@ pub const MADE_UP_PROOFS: [(&str, &str, fn() -> bool); 2] = [
         "a partner refused for another bound found first",
         made_up_partner,
     ),
+    (
+        "the Debug is derived",
+        "every Debug of the source written by hand",
+        made_up_debug,
+    ),
 ];
+
+/// A port whose refusals' types each write their `Debug` by hand gives the hold of a derived
+/// `Debug` nothing to hold by: the made-up library's types derive it, and a copy of its source
+/// with no derive of `Debug` fails with the hold on and passes with it off.
+fn made_up_debug() -> bool {
+    use super::adapter::Unit;
+    use super::made_up::{self, MadeUpHub};
+    let made = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&made, Unit::Utf16);
+    let copy = TempDir::new("made-up-by-hand");
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for source in adapter.source {
+        copy_dir(&base.join(source), &copy.path.join(source));
+    }
+    for (path, _) in super::surface::sources(&[copy.path.to_str().unwrap_or_default()]) {
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        fs::write(&path, text.replace(", Debug", "").replace("Debug, ", "")).expect("written");
+    }
+    let roots: Vec<String> = adapter
+        .source
+        .iter()
+        .map(|s| copy.path.join(s).to_string_lossy().into_owned())
+        .collect();
+    let roots: &'static [&'static str] = Box::leak(
+        roots
+            .into_iter()
+            .map(|r| &*Box::leak(r.into_boxed_str()))
+            .collect(),
+    );
+    let by_hand = Adapter {
+        source: roots,
+        ..made_up::adapter(&made, Unit::Utf16)
+    };
+    let surface = |adapter: &Adapter, off: Option<&'static str>| {
+        let mut plant = Plant::default();
+        plant.off.extend(off);
+        let mut faults =
+            super::surface::surface_faults(&open_hub_at(adapter, &made.root(), plant, None));
+        faults.sort();
+        faults
+    };
+    let hold = Some("the Debug is derived");
+    surface(&by_hand, None) != surface(&adapter, None)
+        && surface(&by_hand, hold) == surface(&adapter, hold)
+}
 
 fn made_up_value_member() -> bool {
     use super::adapter::Unit;

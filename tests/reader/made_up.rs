@@ -13,15 +13,15 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::adapter::{
-    Adapter, Counts, Handed, Kind, Listing, Made, Member, Options, Pin, PortError, ReadEntry,
-    Refusal, Said, Section, Sure, Target, Unit, WriteText, boolean_shape, handing, integer_shape,
-    text_shape,
+    Adapter, Counts, Handed, Kind, Listing, Made, MadeRefusal, Member, Options, Pin, PortError,
+    ReadEntry, Refusal, Said, Section, Sure, Target, Unit, WriteEntry, WriteText, boolean_shape,
+    handing, integer_shape, text_shape,
 };
 use super::json::{Json, file_text};
 use super::judge::{Asks, Format};
 use super::made_up_lib::{
     Octet, OctetReader, Reason, TextError, digit_free, letters, letters_more_than, letters_with,
-    octet, utf8_text, write_digit_free,
+    octet, try_utf8_text, utf8_text, valid_utf8, write_digit_free,
 };
 use super::tool::{TempDir, git};
 use crate::asks;
@@ -236,6 +236,9 @@ impl PortError for TextError {
                 .index(index)
                 .figure("digit", json!(digit)),
             TextError::Over255 { index } => Said::new(Kind::Syntax, "ABOVE_255").index(index),
+            TextError::Length { bound, count } => Said::new(Kind::Constraint, "max_length")
+                .count(Some(count as u64))
+                .bound(json!(bound)),
         }
     }
 }
@@ -243,8 +246,10 @@ impl PortError for TextError {
 /// The figure a refusal of `digit-free` takes from the value, as the adapter computes it from the
 /// case: the value of the text's first digit.
 fn digit_of(case: &super::suite::Case) -> std::collections::BTreeMap<String, Json> {
+    // The text read, or the value written.
     let first = case
         .input_str()
+        .or_else(|| case.value.as_ref().and_then(Json::as_str))
         .and_then(|t| t.chars().find(char::is_ascii_digit));
     first
         .map(|c| ("digit".to_string(), json!(c as u8 - b'0')))
@@ -321,6 +326,13 @@ pub fn refusals() -> Vec<Refusal> {
             names: &["ABOVE_255"],
             stands: true,
         },
+        Refusal {
+            kind: Kind::Constraint,
+            type_name: "TextError",
+            variant: "Length",
+            names: &[],
+            stands: false,
+        },
     ]
 }
 
@@ -348,7 +360,248 @@ fn letters_format() -> Box<dyn Asks> {
     Box::new(f)
 }
 
+/// A format of the made-up hub stated with no entry, as a port states one it has no function of.
+pub fn of_no_entry(name: &'static str) -> Box<dyn Asks> {
+    let mut l = listing(&[("max", integer_shape)], &[]);
+    l.value = Some(boolean_shape);
+    Box::new(Format::new(name, l, made, whether_of, whether_fields))
+}
+
+/// `letters`, with a read beside its own that the host's `str` answers, stated of the type given.
+pub fn letters_by_host<T: ?Sized>() -> Box<dyn Asks> {
+    let mut l = listing(&[], &[]);
+    l.value = Some(integer_shape);
+    let mut f = Format::new("letters", l, made, count_of, count_fields);
+    f.reads
+        .push(asks!(read_str, count_fields => |f, t| letters(t).sure()));
+    f.reads.push(
+        asks!(read_str, count_fields => |f, t| str::bytes(t)
+            .filter(u8::is_ascii_alphabetic)
+            .map(|_| 1u64)
+            .sum::<u64>()
+            .sure())
+        .of_host::<T>(),
+    );
+    f.reads.push(ReadEntry::by_value_str(
+        "letters_with",
+        Handed::Text,
+        |_, t, k| letters_with(t, |text, n| k(handing(json!(n), text.as_bytes()))).sure(),
+    ));
+    Box::new(f)
+}
+
+/// `letters`, with a read stated the host's `str`'s that calls the crate's `letters_with`.
+pub fn letters_by_host_of_the_crate() -> Box<dyn Asks> {
+    let mut l = listing(&[], &[]);
+    l.value = Some(integer_shape);
+    let mut f = Format::new("letters", l, made, count_of, count_fields);
+    f.reads
+        .push(asks!(read_str, count_fields => |f, t| letters(t).sure()));
+    f.reads.push(
+        asks!(read_str, count_fields => |f, t| letters_with(t, |_, n| n).sure()).of_host::<str>(),
+    );
+    Box::new(f)
+}
+
+/// `letters`, its read stated of octets as well, which `letters` takes not.
+pub fn letters_of_octets() -> Box<dyn Asks> {
+    let mut l = listing(&[], &[]);
+    l.value = Some(integer_shape);
+    let mut f = Format::new("letters", l, made, count_of, count_fields);
+    f.reads
+        .push(asks!(read_str, count_fields => |f, t| letters(t).sure()));
+    f.reads
+        .push(asks!(read_octets, count_fields => |f, t| letters(
+        std::str::from_utf8(t).unwrap_or("")
+    )
+    .sure()));
+    Box::new(f)
+}
+
+/// `letters-more-than` stated as a format that reads no text: its read a function of `max`
+/// alone, of the empty text.
+pub fn letters_more_than_of_no_text() -> Box<dyn Asks> {
+    let mut l = listing(&[("max", integer_shape)], &[]);
+    l.value = Some(boolean_shape);
+    l.reads_text = false;
+    let mut f = Format::new("letters-more-than", l, made, whether_of, whether_fields);
+    f.reads.push(
+        asks!(read_str, whether_fields => |f, _t| letters_more_than("", f.max.unwrap_or(0))
+        .sure()),
+    );
+    Box::new(f)
+}
+
+/// `digit-free` written by text: the value of each case's input written again by the value's own
+/// writer, which no option bounds.
+pub fn digit_free_by_text() -> Box<dyn Asks> {
+    let mut l = listing(&[], &["DIGIT"]);
+    l.value = Some(text_shape);
+    l.writes = true;
+    l.writes_by_text = true;
+    let mut f = Format::new("digit-free", l, made, text_of, text_fields);
+    let read = asks!(read_str, text_fields => |f, t| digit_free(t).map(str::to_string));
+    f.reads.push(read.counting(Unit::Utf16));
+    f.writes.push(asks!(shown => |v| String::clone(v)));
+    f.refusals = refusals();
+    f.reaches = vec!["Reason"];
+    f.value_figures = Some(digit_of);
+    Box::new(f)
+}
+
+/// `digit-free` of a bound `max_length`, which its read holds not, and the value's own writer:
+/// a case's `written` longer than the README's default is a spelling out of bounds.
+pub fn digit_free_bounded() -> Box<dyn Asks> {
+    let mut l = listing(&[("max_length", integer_shape)], &["DIGIT"]);
+    l.value = Some(text_shape);
+    l.constraints = vec!["max_length"];
+    l.writes = true;
+    let mut f = Format::new("digit-free", l, made, text_of, text_fields);
+    f.reads
+        .push(asks!(read_str, text_fields => |f, t| digit_free(t).map(str::to_string)));
+    f.writes.push(asks!(shown => |v| String::clone(v)));
+    f.refusals = refusals();
+    f.reaches = vec!["Reason"];
+    Box::new(f)
+}
+
+/// `digit-free` of a writer's reason, `DIGIT`, that the write gives by the syntax refusal its
+/// read gives, stated so where `stated`; and of a write by parts, whose values declined the test
+/// named holds.
+pub fn digit_free_writer(stated: &[&'static str]) -> Box<dyn Asks> {
+    let mut l = listing(&[], &["DIGIT"]);
+    l.value = Some(text_shape);
+    l.writes_value = true;
+    l.writer_reasons = vec!["DIGIT"];
+    let mut f = Format::new("digit-free", l, made, text_of, text_fields);
+    f.reads
+        .push(asks!(read_str, text_fields => |f, t| digit_free(t).map(str::to_string)));
+    f.writes
+        .push(asks!(answers | f, v | digit_free(v).map(str::to_string)));
+    f.writes.push(
+        WriteEntry::parts(
+            "write_digit_free",
+            |v: &String| Some(v.clone()),
+            |_, v: &String, into| match into {
+                Target::Text(s) => write_digit_free(v, s),
+                Target::Octets(o) => {
+                    let mut s = String::new();
+                    write_digit_free(v, &mut s)?;
+                    o.extend_from_slice(s.as_bytes());
+                    Ok(())
+                }
+            },
+        )
+        .declines_held_by("holds_the_values_declined"),
+    );
+    f.writer_syntax = stated.to_vec();
+    f.value_figures = Some(digit_of);
+    f.refusals = refusals();
+    f.reaches = vec!["Reason"];
+    Box::new(f)
+}
+
+/// The octet format with the value's own writer, which is asked of no value case.
+pub fn octet_shown() -> Box<dyn Asks> {
+    let mut l = listing(&[], &["NOT_DIGIT", "ABOVE_255"]);
+    l.value = Some(integer_shape);
+    l.writes = true;
+    let mut f = Format::new(
+        "octet",
+        l,
+        |_| Made::Format(OctetReader::default()),
+        octet_of,
+        octet_fields,
+    );
+    f.reads = octet_reads();
+    f.writes
+        .push(asks!(shown => |v| Octet::value(*v).to_string()));
+    f.refusals = refusals();
+    f.reaches = vec!["Reason"];
+    Box::new(f)
+}
+
+/// The octet format with a standard, `OctetReader::STANDARD` by the name `name`, named unasked
+/// where `unasked`.
+pub fn octet_with_standard(name: &'static str, unasked: bool) -> Box<dyn Asks> {
+    let mut l = listing(&[], &["NOT_DIGIT", "ABOVE_255"]);
+    l.value = Some(integer_shape);
+    let mut f = Format::new(
+        "octet",
+        l,
+        |_| Made::Format(OctetReader::default()),
+        octet_of,
+        octet_fields,
+    );
+    f.reads = octet_reads();
+    f.refusals = refusals();
+    f.standard = Some((name, OctetReader::STANDARD));
+    f.reaches = vec!["Reason"];
+    f.unasked = vec![
+        (
+            "name",
+            "an accessor of the format's own name, which no case states",
+        ),
+        ("judged", "a question of a closure, which no case states"),
+    ];
+    if unasked {
+        f.unasked
+            .push((name, "a plant: the standard named unasked"));
+    }
+    Box::new(f)
+}
+
 fn letters_more_than_format() -> Box<dyn Asks> {
+    letters_more_than_with(None)
+}
+
+/// `letters-more-than` with a standard, the format of no option, which no case of it reaches:
+/// each sets `max`.
+pub fn letters_more_than_with_standard() -> Box<dyn Asks> {
+    letters_more_than_with(Some(("STANDARD", Asked::default())))
+}
+
+/// `letters-more-than` whose options a `max` below 0 refuses: at the step `profile` before the
+/// factory where `by_step`, and by the factory where not; the step's refusals as `stated`, and
+/// the factory's type as `factory`.
+pub fn letters_more_than_refused(
+    by_step: bool,
+    stated: &[(&'static str, &'static str)],
+    factory: &'static str,
+) -> Box<dyn Asks> {
+    fn refused(options: Option<&Options>, by_step: bool) -> Made<Asked> {
+        let max = options.and_then(|o| o.get("max")).and_then(Value::as_i64);
+        if max.is_some_and(|m| m < 0) {
+            let error = TextError::Syntax {
+                reason: Reason::NotDigit,
+                index: 0,
+            };
+            return Made::Refused(if by_step {
+                MadeRefusal::of_step("profile", &error)
+            } else {
+                MadeRefusal::of(&error)
+            });
+        }
+        Made::Format(Asked { max })
+    }
+    let mut l = listing(&[("max", integer_shape)], &[]);
+    l.value = Some(boolean_shape);
+    let make: fn(Option<&Options>) -> Made<Asked> = if by_step {
+        |o| refused(o, true)
+    } else {
+        |o| refused(o, false)
+    };
+    let mut f = Format::new("letters-more-than", l, make, whether_of, whether_fields);
+    f.reads.push(
+        asks!(read_str, whether_fields => |f, t| letters_more_than(t, f.max.unwrap_or(0))
+        .sure()),
+    );
+    f.options_refusal = factory;
+    f.step_refusals = stated.to_vec();
+    Box::new(f)
+}
+
+fn letters_more_than_with(standard: Option<(&'static str, Asked)>) -> Box<dyn Asks> {
     let mut l = listing(&[("max", integer_shape)], &[]);
     l.value = Some(boolean_shape);
     let mut f = Format::new("letters-more-than", l, made, whether_of, whether_fields);
@@ -356,6 +609,7 @@ fn letters_more_than_format() -> Box<dyn Asks> {
         asks!(read_str, whether_fields => |f, t| letters_more_than(t, f.max.unwrap_or(0))
         .sure()),
     );
+    f.standard = standard;
     Box::new(f)
 }
 
@@ -365,6 +619,9 @@ fn utf8_text_format() -> Box<dyn Asks> {
     let mut f = Format::new("utf8-text", l, made, text_of, text_fields);
     f.reads
         .push(asks!(read_octets, text_fields => |f, t| utf8_text(t).map(str::to_string)));
+    f.reads
+        .push(asks!(quiet_octets, text_fields => |f, t| try_utf8_text(t).map(str::to_string)));
+    f.reads.push(asks!(check_octets => |f, t| valid_utf8(t)));
     f.refusals = refusals();
     f.reaches = vec!["Reason"];
     Box::new(f)
@@ -460,6 +717,11 @@ pub fn octet_format_received(
             "an accessor of the format's own name, which no case states",
         ),
         ("judged", "a question of a closure, which no case states"),
+        (
+            "STANDARD",
+            "the reader of no option, which this statement of the format states not as its \
+             standard",
+        ),
     ];
     f.reaches = vec!["Reason"];
     Box::new(f)
@@ -536,11 +798,23 @@ pub const COUNTS: Counts = Counts {
         ("utf8-text: make", 3),
         ("utf8-text: nothing to alter", 3),
         (
+            "utf8-text: try_utf8_text(a range of octets in its own characters)",
+            3,
+        ),
+        ("utf8-text: try_utf8_text(a range of octets)", 3),
+        ("utf8-text: try_utf8_text(octets)", 3),
+        (
             "utf8-text: utf8_text(a range of octets in its own characters)",
             3,
         ),
         ("utf8-text: utf8_text(a range of octets)", 3),
         ("utf8-text: utf8_text(octets)", 3),
+        (
+            "utf8-text: valid_utf8(a range of octets in its own characters)",
+            3,
+        ),
+        ("utf8-text: valid_utf8(a range of octets)", 3),
+        ("utf8-text: valid_utf8(octets)", 3),
     ],
 };
 

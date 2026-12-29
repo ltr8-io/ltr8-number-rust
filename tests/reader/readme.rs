@@ -141,7 +141,9 @@ fn reason_indexes(lines: &[&str]) -> BTreeMap<String, BTreeSet<bool>> {
                     .get(index)
                     .map(|c| c.trim().trim_matches('`').to_lowercase());
                 let Some(cell) = cell else { continue };
-                let states = !NO_INDEX.contains(&cell.as_str());
+                // The cell's word, before any words that say more of it: `none: ...`.
+                let word = cell.split(':').next().unwrap_or("").trim();
+                let states = !NO_INDEX.contains(&word);
                 for name in leading_names(row.get(reason).map_or("", String::as_str)) {
                     out.entry(name).or_default().insert(states);
                 }

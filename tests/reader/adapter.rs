@@ -384,6 +384,9 @@ pub struct ReadEntry<F, V> {
     pub form: bool,
     /// The full name of the type whose member it is, where not the format's.
     pub member_of: Option<&'static str>,
+    /// Whether `member_of` is a type of the host's own, as `str`, which answers the format where
+    /// the crate exports nothing.
+    pub host: bool,
     pub call: ReadCall<F, V>,
 }
 
@@ -463,6 +466,7 @@ impl<F: 'static, V: 'static> ReadEntry<F, V> {
             handed: None,
             form: false,
             member_of: None,
+            host: false,
             call,
         }
     }
@@ -775,6 +779,16 @@ impl<F: 'static, V: 'static> ReadEntry<F, V> {
     /// holds it there.
     pub fn member_of(mut self, type_name: &'static str) -> Self {
         self.member_of = Some(type_name);
+        self
+    }
+
+    /// It is a member of a type of the host's own, `of_host::<str>()`, where the host answers
+    /// the format exactly and the crate exports nothing: the run lists it under `NOT HELD`, and
+    /// a type of the crate stated so, or a member the crate has an item of the name of, is a
+    /// fault.
+    pub fn of_host<T: ?Sized>(mut self) -> Self {
+        self.member_of = Some(std::any::type_name::<T>());
+        self.host = true;
         self
     }
 
@@ -1101,14 +1115,28 @@ pub struct MadeRefusal {
     pub type_name: &'static str,
     pub display: String,
     pub debug: String,
+    /// The step before the factory that returned it, by the name the adapter gives the step; none
+    /// where the factory did.
+    pub step: Option<&'static str>,
 }
 
 impl MadeRefusal {
+    /// The factory's refusal: `build()` of the format's builder.
     pub fn of<B: Error + 'static>(error: &B) -> MadeRefusal {
         MadeRefusal {
             type_name: type_name::<B>(),
             display: error.to_string(),
             debug: format!("{error:?}"),
+            step: None,
+        }
+    }
+
+    /// The refusal of a step before the factory, as a profile's `build()` that the format's
+    /// builder takes, by the step's name.
+    pub fn of_step<B: Error + 'static>(step: &'static str, error: &B) -> MadeRefusal {
+        MadeRefusal {
+            step: Some(step),
+            ..MadeRefusal::of(error)
         }
     }
 }

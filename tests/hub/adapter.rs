@@ -748,7 +748,6 @@ fn number() -> Box<dyn Asks> {
 fn grammar_members() -> Vec<(&'static str, &'static str)> {
     made_members(&[
         "builder",
-        "JSON",
         "allow_plus_sign",
         "allow_leading_point",
         "allow_separators",
@@ -952,7 +951,7 @@ fn rational() -> Box<dyn Asks> {
     let text: WriteText<RationalFormat> = asks!(text | f, t, s | f.write_str(s, t));
     f.write_text = Some(asks!(check text, text => |f, t| f.is_writable_str(t)));
     f.refusals = refusals();
-    f.unasked = made_members(&["STANDARD", "new", "grammar"]);
+    f.unasked = made_members(&["new", "grammar"]);
     f.reaches = vec!["Rational", "RationalForm", "Sink"];
     Box::new(f)
 }
@@ -1115,7 +1114,7 @@ fn complex() -> Box<dyn Asks> {
     let text: WriteText<ComplexFormat> = asks!(text | f, t, s | f.write_str(s, t));
     f.write_text = Some(asks!(check text, text => |f, t| f.is_writable_str(t)));
     f.refusals = refusals();
-    f.unasked = made_members(&["STANDARD", "new", "grammar"]);
+    f.unasked = made_members(&["new", "grammar"]);
     f.reaches = vec!["Complex", "ComplexForm", "Sink"];
     Box::new(f)
 }
@@ -1163,7 +1162,6 @@ fn float_constraints() -> Vec<&'static str> {
 fn float_members() -> Vec<(&'static str, &'static str)> {
     let mut members = made_members(&[
         "builder",
-        "STANDARD",
         "grammar",
         "width",
         "refuse_overflow",
@@ -1344,7 +1342,6 @@ fn integer_constraints() -> Vec<&'static str> {
 fn integer_members() -> Vec<(&'static str, &'static str)> {
     made_members(&[
         "builder",
-        "STANDARD",
         "grammar",
         "allow_integral_decimals",
         "size",
@@ -1542,7 +1539,6 @@ fn decimal() -> Box<dyn Asks> {
     f.refusals = refusals();
     f.unasked = made_members(&[
         "builder",
-        "STANDARD",
         "grammar",
         "size",
         "min",
@@ -1642,7 +1638,6 @@ fn decimal_text() -> Box<dyn Asks> {
     }];
     f.unasked = made_members(&[
         "builder",
-        "STANDARD",
         "max_fraction_digits",
         "min_fraction_digits",
         "rounding",
