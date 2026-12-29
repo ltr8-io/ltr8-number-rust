@@ -799,6 +799,13 @@ fn every_type_is_send_and_sync_and_compared_by_value() {
         .expect("a format");
     assert_eq!(single.rounded_max(), Some(f64::from(0.1f32)));
     assert_eq!(single.rounded_min(), None);
+    let below = FloatFormat::builder()
+        .width(Width::Binary32)
+        .min(decimal("0.1"))
+        .build()
+        .expect("a format");
+    assert_eq!(below.rounded_min(), Some(f64::from(0.1f32)));
+    assert_eq!(below.rounded_max(), None);
     // Equal where the options are, as the accessors answer them, and not where the texts read
     // are: a bound of 1 and of 1.0, a size that narrows nothing and none.
     let bounded = |bound: BigDecimal| FloatFormat::builder().min(bound).build().expect("a format");
@@ -989,6 +996,8 @@ fn the_decimal_writer_rounds_once_and_writes_plain() {
     ));
     assert_eq!(write(&even, &tiny), Ok("0".to_owned()));
     // Past the longest it refuses. A text at the longest is half a gigabyte, which no test builds.
+    // The longest is the figure the hub states, 2^29 - 24, which no case of its suite reaches.
+    assert_eq!(DecimalWriter::LONGEST, (1 << 29) - 24);
     let longest = DecimalWriter::LONGEST as i64;
     assert!(matches!(
         write(&DecimalWriter::STANDARD, &BigDecimal::new(BigInt::from(-1), 1 - longest)),

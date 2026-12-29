@@ -277,9 +277,9 @@ impl PortError for DecimalWriterError {
     fn said(&self) -> Said {
         match self {
             DecimalWriterError::Refused(error) => error.said(),
-            DecimalWriterError::TooLong { length, .. } => {
-                Said::new(Kind::Limit, "LONGEST").bound(json!(length))
-            }
+            DecimalWriterError::TooLong { length, .. } => Said::new(Kind::Limit, "LONGEST")
+                .count(Some(*length))
+                .bound(json!(DecimalWriter::LONGEST)),
             _ => Said::new(Kind::Syntax, "a refusal this adapter does not know"),
         }
     }
@@ -1176,11 +1176,13 @@ fn float_members() -> Vec<(&'static str, &'static str)> {
     ]);
     members.push((
         "rounded_min",
-        "the lower bound rounded to the width, which no case states; tests/formats.rs holds it",
+        "the lower bound rounded to the width, which no case states; \
+         every_type_is_send_and_sync_and_compared_by_value of tests/formats.rs holds it",
     ));
     members.push((
         "rounded_max",
-        "the upper bound rounded to the width, which no case states; tests/formats.rs holds it",
+        "the upper bound rounded to the width, which no case states; \
+         every_type_is_send_and_sync_and_compared_by_value of tests/formats.rs holds it",
     ));
     members
 }
@@ -1648,7 +1650,8 @@ fn decimal_text() -> Box<dyn Asks> {
     ]);
     f.unasked.push((
         "LONGEST",
-        "the longest text the writer writes, which no case states; tests/formats.rs holds it",
+        "the longest text the writer writes, which no case states; \
+         the_decimal_writer_rounds_once_and_writes_plain of tests/formats.rs holds it",
     ));
     f.reaches = vec![
         "DecimalWriterBuilder",
