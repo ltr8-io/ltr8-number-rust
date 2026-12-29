@@ -78,8 +78,8 @@ option, which `Default` answers.
 Each read has a `try_` form, which answers an `Option` and makes no error, and `read_str`, which
 judges a text and answers it as given. `is_valid` answers whether `read` reads a text. It makes no
 error, and neither it nor `is_writable` takes the heap, but to judge a step, or a bound or a size
-against an integer in base 16, 8 or 2 of more than 128 bits. A `RationalFormat` and a `ComplexFormat` have `read_value`, which hands the parts to a
-function of the caller's.
+against an integer in base 16, 8 or 2 of more than 128 bits. A `RationalFormat` and a
+`ComplexFormat` have `read_value`, which hands the parts to a function of the caller's.
 
 Each write appends to a `Sink`, a `String` or a `Vec<u8>`: `write` of the value, `write_str` of a
 text as given, where `read` reads it, and, of a rational and a complex number, `write_parts` of the
@@ -97,9 +97,9 @@ caller that wants an error of its own makes it at the call, with `map_err`.
 
 A decimal is plain where its exponent is 0 or below and its leading digit's power of ten is -6 or
 above, so `100.00` and `0.000001`. A zero of a power of ten above 0, as `0e+3` is read, is written
-`0`, and one below -6,176, which no read makes, is written at -6,176. Under `refuse_exponent` a value
-whose scale is below 0 is written with its zeros, and reads back as the same number at a scale of
-0. A float is plain where its leading digit's power of ten is -6 to 20.
+`0`, and one below -6,176, which no read makes, is written at -6,176. Under `refuse_exponent` a
+value whose scale is below 0 is written with its zeros, and reads back as the same number at a
+scale of 0. A float is plain where its leading digit's power of ten is -6 to 20.
 
 ```rust
 use ltr8_number::bigdecimal::BigDecimal;

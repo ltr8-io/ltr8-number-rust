@@ -45,9 +45,9 @@ These break a 1.0 caller; the README's From 1.0 says what each becomes.
   format, nor do bounds with no float between them; a step is judged by the floats of its
   multiples, so bounds that hold no exact multiple of it may make a format. A finite text that
   rounds to an infinity is refused as `RefuseOverflow`, before the bounds, where the grammar reads
-  no special value as well as under `refuse_overflow`, and always by `read_hex_float`. `read_f32` of a format of binary64 refuses a
-  value no `f32` holds as `Limit::Width`, and `write` of a format of binary32 an `f64` no `f32`
-  holds as `NumberParserError::Unwritable`.
+  no special value as well as under `refuse_overflow`, and always by `read_hex_float`. `read_f32`
+  of a format of binary64 refuses a value no `f32` holds as `Limit::Width`, and `write` of a format
+  of binary32 an `f64` no `f32` holds as `NumberParserError::Unwritable`.
 - `NumberParserError::Constraint` is split. A length is `Length { constraint, count, bound }`, with
   the count of the text's code points, and none where an integer has more digits written out than
   `max_length`. A bound or `RefuseOverflow` is `Constraint { constraint }`. `NumberParserError`

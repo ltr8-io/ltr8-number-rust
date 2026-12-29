@@ -130,8 +130,9 @@ Each is easy to break silently; the test that holds it is named.
   as a slice of bytes and as one of a larger slice. The counts are asserted, so a change of the pin
   changes them. 57 cases give a figure below zero, a length, a bound on digits or a size's bits,
   which no `u64` holds, and the reader takes that for the refusal. Every case whose text a format
-  reads is written back, under the case's options, and read again. An option that the reader does not know, or that the case's
-  format does not take, fails the case (`a_case_of_an_option_not_known_fails`).
+  reads is written back, under the case's options, and read again. An option that the reader does
+  not know, or that the case's format does not take, fails the case
+  (`a_case_of_an_option_not_known_fails`).
 - **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
   there.** Where it stops is then a refusal's index. `tests/grammar.rs` reads the ABNF a second way
   and asks both of every short text.
