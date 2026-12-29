@@ -996,7 +996,8 @@ fn the_decimal_writer_rounds_once_and_writes_plain() {
     ));
     assert_eq!(write(&even, &tiny), Ok("0".to_owned()));
     // Past the longest it refuses. A text at the longest is half a gigabyte, which no test builds.
-    // The longest is the figure the hub states, 2^29 - 24, which no case of its suite reaches.
+    // The longest is this port's own limit, 2^29 - 24, the same as the hub states for the
+    // TypeScript's and the Python's writers; no case of the suite reaches it.
     assert_eq!(DecimalWriter::LONGEST, (1 << 29) - 24);
     let longest = DecimalWriter::LONGEST as i64;
     assert!(matches!(
