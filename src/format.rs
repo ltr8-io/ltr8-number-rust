@@ -199,6 +199,11 @@ enum Target {
 /// assert_eq!(text, "7");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+///
+/// Two formats are equal where their options are, as the accessors answer them, and not where
+/// they read the same texts: a bound of `1` and one of `1.0` differ, and so do a size that narrows
+/// nothing and none. A format built again from its accessors equals the first. A format is `Clone`
+/// and not `Copy`, since a bound is an exact number of up to 1,024 digits, on the heap.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct IntegerFormat {
     grammar: NumberGrammar,
@@ -499,6 +504,11 @@ impl IntegerFormatBuilder {
 /// otherwise `1e+3` and `1.23e-7`. Under `refuse_exponent` every value is plain, so 1 and 3 is
 /// `1000`. A zero of a power of ten above 0 is `0`, and one below the clamp is written at it. It
 /// refuses where the read of that text would refuse it.
+///
+/// Two formats are equal where their options are, as the accessors answer them, and not where
+/// they read the same texts: a bound of `1` and one of `1.0` differ, and so do a size that narrows
+/// nothing and none. A format built again from its accessors equals the first. A format is `Clone`
+/// and not `Copy`, since a bound is an exact number of up to 1,024 digits, on the heap.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DecimalFormat {
     grammar: NumberGrammar,
@@ -725,6 +735,11 @@ impl Width {
 /// hexadecimal float is written. It refuses where the read of that text would refuse it, and an
 /// `f64` that no `f32` holds, given to a format of binary32, as
 /// [`UnwritableReason::Width`].
+///
+/// Two formats are equal where their options are, as the accessors answer them, and not where
+/// they read the same texts: a bound of `1` and one of `1.0` differ, and so do a size that narrows
+/// nothing and none. A format built again from its accessors equals the first. A format is `Clone`
+/// and not `Copy`, since a bound is an exact number of up to 1,024 digits, on the heap.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FloatFormat {
     grammar: NumberGrammar,

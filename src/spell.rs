@@ -92,6 +92,16 @@ impl Digits {
         &self.bytes[self.start..]
     }
 
+    /// The digits with their trailing zeros dropped, and the count dropped.
+    pub(crate) fn trimmed(&self) -> (&[u8], usize) {
+        let bytes = self.as_bytes();
+        let end = bytes
+            .iter()
+            .rposition(|&digit| digit != b'0')
+            .map_or(1, |last| last + 1);
+        (&bytes[..end], bytes.len() - end)
+    }
+
     pub(crate) fn of_u64(value: u64) -> Self {
         Self::of_u128(value.into())
     }
@@ -175,9 +185,11 @@ impl Shortest {
         &self.bytes[..self.length]
     }
 
-    /// Of a finite value, the platform's shortest text of it, which `{:e}` writes as `d.ddde-7`,
-    /// and a zero as `0e0`.
-    pub(crate) fn of(value: impl fmt::LowerExp) -> Self {
+    /// Of a finite value, its fewest digits that read back to it at its width: of several as
+    /// few, the nearest its exact value, and of two as near, the even one. `{:e}` writes the
+    /// fewest and the nearest, as `d.ddde-7`, and a zero as `0e0`; where it writes the odd of two
+    /// as near, the even one is taken in its place.
+    pub(crate) fn of<F: Binary>(value: F) -> Self {
         struct Buffer([u8; 64], usize);
         impl Write for Buffer {
             fn write_str(&mut self, text: &str) -> fmt::Result {
@@ -215,7 +227,139 @@ impl Shortest {
             .and_then(|exponent| exponent.parse::<i64>().ok())
             .unwrap_or(0);
         shortest.power = exponent + 1;
+        shortest.even(value);
         shortest
+    }
+
+    /// Takes the even of two candidates as near the value: where the digits are odd, the value
+    /// lies exactly halfway between them and a neighbour one unit of their last place away, and
+    /// that neighbour reads back to the value.
+    fn even<F: Binary>(&mut self, value: F) {
+        // At most 17 digits, of a u64.
+        let digits = self
+            .digits()
+            .iter()
+            .fold(0u64, |sum, &digit| sum * 10 + u64::from(digit - b'0'));
+        if digits % 2 == 0 {
+            return;
+        }
+        let unit = self.power - self.length as i64;
+        let (significand, power) = value.parts();
+        for neighbour in [digits - 1, digits + 1] {
+            let halfway = 2 * u128::from(digits.min(neighbour)) + 1;
+            if neighbour == 0 || !is_half(significand, power, halfway, unit) {
+                continue;
+            }
+            let mut text = Buffer::new();
+            let written = Digits::of_u64(neighbour);
+            let (spelled, from) = written.trimmed();
+            text.push(spelled);
+            text.push(b"e");
+            let unit_of = unit + from as i64;
+            if unit_of < 0 {
+                text.push(b"-");
+            }
+            text.push(Digits::of_u64(unit_of.unsigned_abs()).as_bytes());
+            let back = str::from_utf8(text.as_bytes())
+                .ok()
+                .and_then(|text| text.parse::<F>().ok());
+            if back == Some(value.magnitude()) {
+                self.length = spelled.len();
+                self.bytes[..self.length].copy_from_slice(spelled);
+                self.power = unit_of + self.length as i64;
+            }
+            return;
+        }
+    }
+}
+
+/// Whether significand x 2^power is exactly odd x 10^unit / 2, judged in integers: the odd parts
+/// and the powers of two of each side agree.
+fn is_half(significand: u64, power: i32, odd: u128, unit: i64) -> bool {
+    if significand == 0 {
+        return false;
+    }
+    let twos = significand.trailing_zeros();
+    let odd_part = u128::from(significand >> twos);
+    // significand x 2^power x 2 against odd x 5^unit x 2^unit.
+    let left = i64::from(power) + 1 + i64::from(twos);
+    let Some(fives) = u32::try_from(unit.unsigned_abs())
+        .ok()
+        .and_then(|count| 5u128.checked_pow(count))
+    else {
+        return false;
+    };
+    if unit >= 0 {
+        left == unit && odd.checked_mul(fives) == Some(odd_part)
+    } else {
+        left == unit && odd_part.checked_mul(fives) == Some(odd)
+    }
+}
+
+/// A short text on the stack.
+struct Buffer {
+    bytes: [u8; 48],
+    length: usize,
+}
+
+impl Buffer {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 48],
+            length: 0,
+        }
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        self.bytes[self.length..self.length + bytes.len()].copy_from_slice(bytes);
+        self.length += bytes.len();
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+}
+
+/// A float of a width: its text, its read, and its exact value.
+pub(crate) trait Binary: fmt::LowerExp + Copy + PartialEq + str::FromStr {
+    /// The magnitude as a significand and a power of two, of a finite value.
+    fn parts(self) -> (u64, i32);
+
+    /// The value with no sign.
+    fn magnitude(self) -> Self;
+}
+
+impl Binary for f64 {
+    fn parts(self) -> (u64, i32) {
+        let bits = self.to_bits();
+        let exponent = ((bits >> 52) & 0x7ff) as i32;
+        let fraction = bits & ((1 << 52) - 1);
+        if exponent == 0 {
+            (fraction, -1074)
+        } else {
+            (fraction | (1 << 52), exponent - 1075)
+        }
+    }
+
+    fn magnitude(self) -> Self {
+        Self::from_bits(self.to_bits() & !(1 << 63))
+    }
+}
+
+impl Binary for f32 {
+    fn parts(self) -> (u64, i32) {
+        let bits = self.to_bits();
+        let exponent = ((bits >> 23) & 0xff) as i32;
+        let fraction = u64::from(bits & ((1 << 23) - 1));
+        if exponent == 0 {
+            (fraction, -149)
+        } else {
+            (fraction | (1 << 23), exponent - 150)
+        }
+    }
+
+    fn magnitude(self) -> Self {
+        Self::from_bits(self.to_bits() & !(1 << 31))
     }
 }
 
@@ -291,19 +435,7 @@ pub(crate) fn decimal(
     }
     out.byte(b'e');
     out.byte(if adjusted < 0 { b'-' } else { b'+' });
-    let magnitude = adjusted.unsigned_abs();
-    // An adjusted exponent of an `i64`'s exponent and digits is within a `u128`, and its digits
-    // are written two words at a time.
-    let high = (magnitude / 10_000_000_000_000_000_000) as u64;
-    let low = (magnitude % 10_000_000_000_000_000_000) as u64;
-    if high > 0 {
-        out.bytes(Digits::of_u64(high).as_bytes());
-        let low = Digits::of_u64(low);
-        out.zeros(19 - low.as_bytes().len() as u64);
-        out.bytes(low.as_bytes());
-    } else {
-        out.bytes(Digits::of_u64(low).as_bytes());
-    }
+    out.bytes(Digits::of_u128(adjusted.unsigned_abs()).as_bytes());
 }
 
 /// Spells a text, counted first and written out where its count is within the grammar's lengths.

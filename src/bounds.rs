@@ -64,9 +64,26 @@ impl IntegerSize {
 ///
 /// No `f64` makes one, since `0.3` is not three tenths. A bound of three tenths is a `BigDecimal`,
 /// read from its text. A bound has at most 1,024 digits, and a power of ten of -8,192 to 8,192,
-/// judged where a format is made. Two are equal where their values are.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// judged where a format is made. Two are equal where their digits and their scales are, as they
+/// were given: `1` and `1.0` are of the same value, and are not equal.
+#[derive(Debug, Clone)]
 pub struct NumberBound(BigDecimal);
+
+impl PartialEq for NumberBound {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_bigint_and_scale() == other.0.as_bigint_and_scale()
+    }
+}
+
+impl Eq for NumberBound {}
+
+impl core::hash::Hash for NumberBound {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        let (digits, scale) = self.0.as_bigint_and_scale();
+        digits.hash(state);
+        scale.hash(state);
+    }
+}
 
 macro_rules! bound_from {
     ($($type:ty)*) => {
@@ -145,6 +162,21 @@ impl Binary {
 
     fn next_down(self, value: f64) -> f64 {
         -self.next_up(-value)
+    }
+
+    /// The least magnitude that rounds to an infinity of the width, of the sign: the greatest
+    /// finite float and half its unit in the last place, 2^1024 - 2^970 or 2^128 - 2^103.
+    fn overflow(self, negative: bool) -> Fraction {
+        let (top, half): (usize, usize) = match self {
+            Self::B64 => (1024, 970),
+            Self::B32 => (128, 103),
+        };
+        let one = BigInt::from(1u8);
+        let magnitude: BigInt = (one.clone() << top) - (one.clone() << half);
+        Fraction {
+            numerator: if negative { -magnitude } else { magnitude },
+            denominator: one,
+        }
     }
 
     /// Whether the significand of this value of the width is even.
@@ -666,21 +698,23 @@ fn compare_fractions(low: &Fraction, high: &Fraction) -> Ordering {
 /// Whether a multiple of the step has a float of the width from `least` to `greatest`: whether
 /// one lies among the exact values that round into them, from halfway below the least to halfway
 /// above the greatest, each end held where a value at it rounds into them, ties going to the even
-/// float.
+/// float. Past the greatest finite float of either sign, the values that round to it end halfway
+/// to the next power of two, which rounds to the infinity, and so is not held.
 fn float_holds_multiple(least: f64, greatest: f64, binary: Binary, step: &Fraction) -> bool {
     let below = binary.next_down(least);
     let above = binary.next_up(greatest);
-    if below.is_infinite() || above.is_infinite() {
-        // A range that reaches past the greatest float holds a multiple on that side.
-        return true;
-    }
-    let low = Fraction::halfway(below, least);
-    let high = Fraction::halfway(greatest, above);
-    holds_multiple(
-        &low,
-        !binary.is_even(least),
-        &high,
-        !binary.is_even(greatest),
-        step,
-    )
+    let (low, low_exclusive) = if below.is_infinite() {
+        (binary.overflow(true), true)
+    } else {
+        (Fraction::halfway(below, least), !binary.is_even(least))
+    };
+    let (high, high_exclusive) = if above.is_infinite() {
+        (binary.overflow(false), true)
+    } else {
+        (
+            Fraction::halfway(greatest, above),
+            !binary.is_even(greatest),
+        )
+    };
+    holds_multiple(&low, low_exclusive, &high, high_exclusive, step)
 }

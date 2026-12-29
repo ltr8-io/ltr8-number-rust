@@ -152,7 +152,13 @@ assert_eq!(text, "2.68");
 A `NumberGrammar`, a `RationalFormat`, a `ComplexFormat`, a `DecimalWriter`, and the `STANDARD` of
 each format may each be a constant. A format with a size, a bound or a step is built when the
 program runs, since a bound is a number of any size, and a `LazyLock` holds one for the whole
-program.
+program. The grammar, the rational and complex formats and the writer are `Copy`. An
+`IntegerFormat`, a `DecimalFormat` and a `FloatFormat` are `Clone` and not `Copy`, with a bound or
+without one, since a bound is an exact number on the heap.
+
+Two formats are equal where their options are, as the accessors answer them, and not where they
+read the same texts: a bound of `1` and one of `1.0` differ, and so do a size that narrows nothing
+and none. A format built again from its accessors equals the first.
 
 ## The grammar
 

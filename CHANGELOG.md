@@ -42,17 +42,26 @@ These break a 1.0 caller; the README's From 1.0 says what each becomes.
   `Limit::Range` of a `u64` has the bound 0, or -1, the raw bits of `u64::MAX`.
 - A float format rounds its bounds once to its width, where it is made, and judges the float read
   by them; the step judges the text's exact value. A bound that rounds to an infinity makes no
-  format, nor do bounds with no float between them; a step is judged by the floats of its
-  multiples, so bounds that hold no exact multiple of it may make a format. A finite text that
-  rounds to an infinity is refused as `RefuseOverflow`, before the bounds, where the grammar reads
-  no special value as well as under `refuse_overflow`, and always by `read_hex_float`. `read_f32`
-  of a format of binary64 refuses a value no `f32` holds as `Limit::Width`, and `write` of a format
-  of binary32 an `f64` no `f32` holds as `NumberParserError::Unwritable`.
+  format, nor do bounds with no float between them. Two bounds are ordered as they round, so a
+  binary32 format of `min` 1e-46 and `max` 0, which 1.0 refused, is made and reads `0`. A step
+  makes a format where a multiple of it rounds to a float within the rounded bounds, and no other.
+  So `exclusive_min` 0.99999999999999999999, `max` 1.5 and `multiple_of` 1, of which 1.0 made a
+  parser that read `1`, make none, since the bound rounds to 1 and excludes it; and bounds that
+  hold no exact multiple of the step may make one. Above the greatest float, the values that round
+  to it end where a value rounds to the infinity, so `min` and `max` of 1.7976931348623157e308
+  with `multiple_of` 1e308 make no format, and the same of either sign and either width. A finite
+  text that rounds to an infinity is refused as `RefuseOverflow`, before the bounds, where the
+  grammar reads no special value as well as under `refuse_overflow`, and always by
+  `read_hex_float`. `read_f32` of a format of binary64 refuses a value no `f32` holds as
+  `Limit::Width`, and `write` of a format of binary32 an `f64` no `f32` holds as
+  `NumberParserError::Unwritable`.
 - `NumberParserError::Constraint` is split. A length is `Length { constraint, count, bound }`, with
   the count of the text's code points, and none where an integer has more digits written out than
   `max_length`. A bound or `RefuseOverflow` is `Constraint { constraint }`. `NumberParserError`
   is `Copy`, `Eq` and `Hash`, and `constraint()` answers the constraint of any kind.
 - `float_text` writes a positive infinity as `.inf`, and no longer as `+.inf`.
+- `NumberBound` is `Eq` and `Hash`, of its digits and its scale as given, so `1` and `1.0` are not
+  equal, and a format is equal to another where its options are, as its accessors answer them.
 - The messages of the refusals are reworded, and none holds anything of the text.
 
 ## 1.0.0 - 2026-12-17

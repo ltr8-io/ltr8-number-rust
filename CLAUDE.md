@@ -168,6 +168,13 @@ Each is easy to break silently; the test that holds it is named.
   format's bounds are rounded once to its width where it is made, and judge the float read
   (`a_bound_and_a_step_judge_the_exact_value`,
   `a_hexadecimal_float_is_judged_by_its_exact_value`).
+- **A float is written in its fewest digits, the nearest, and of two as near the even**, judged
+  in integers on the stack where `{:e}` gives the odd of two; and a float format with a step is
+  made only where a multiple of it rounds to a float within its rounded bounds, the range past the
+  greatest float ending, not held, where a value rounds to the infinity. Each is held against an
+  oracle of exact fractions of the test's own (`tests/oracle`).
+- **Two formats are equal where their options are**, as the accessors answer them: a bound of `1`
+  and of `1.0` differ (`every_type_is_send_and_sync_and_compared_by_value`).
 - **A hexadecimal float's step is judged in powers of two**, never written out
   (`a_hexadecimal_float_is_judged_however_far_its_exponent`).
 - **A read rounds once**, to an `f64` or an `f32`. The platform's parser rounds a decimal, and

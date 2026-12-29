@@ -799,6 +799,62 @@ fn every_type_is_send_and_sync_and_compared_by_value() {
         .expect("a format");
     assert_eq!(single.rounded_max(), Some(f64::from(0.1f32)));
     assert_eq!(single.rounded_min(), None);
+    // Equal where the options are, as the accessors answer them, and not where the texts read
+    // are: a bound of 1 and of 1.0, a size that narrows nothing and none.
+    let bounded = |bound: BigDecimal| FloatFormat::builder().min(bound).build().expect("a format");
+    assert_ne!(bounded(decimal("1")), bounded(decimal("1.0")));
+    assert_ne!(
+        NumberBound::from(decimal("1")),
+        NumberBound::from(decimal("1.0"))
+    );
+    assert_eq!(NumberBound::from(1), NumberBound::from(decimal("1")));
+    assert_ne!(
+        FloatFormat::builder()
+            .size(IntegerSize::signed(3401))
+            .build()
+            .expect("a format"),
+        FloatFormat::STANDARD
+    );
+    // A format built again from its accessors equals the first.
+    let first = FloatFormat::builder()
+        .grammar(special())
+        .width(Width::Binary32)
+        .refuse_overflow(true)
+        .size(IntegerSize::unsigned(20))
+        .exclusive_min(decimal("0.50"))
+        .max(1000)
+        .multiple_of(decimal("0.5"))
+        .build()
+        .expect("a format");
+    let mut again = FloatFormat::builder()
+        .grammar(first.grammar())
+        .width(first.width())
+        .refuse_overflow(first.refuse_overflow());
+    if let Some(size) = first.size() {
+        again = again.size(size);
+    }
+    type Set = fn(FloatFormatBuilder, NumberBound) -> FloatFormatBuilder;
+    let sets: [(Option<&NumberBound>, Set); 5] = [
+        (first.min(), |builder, bound| builder.min(bound)),
+        (first.exclusive_min(), |builder, bound| {
+            builder.exclusive_min(bound)
+        }),
+        (first.max(), |builder, bound| builder.max(bound)),
+        (first.exclusive_max(), |builder, bound| {
+            builder.exclusive_max(bound)
+        }),
+        (first.multiple_of(), |builder, bound| {
+            builder.multiple_of(bound)
+        }),
+    ];
+    for (bound, set) in sets {
+        if let Some(bound) = bound {
+            again = set(again, bound.clone());
+        }
+    }
+    let again = again.build().expect("a format");
+    assert_eq!(again, first);
+    assert_eq!(hash(&again), hash(&first));
     let a = NumberGrammar::JSON.parse("1.").expect_err("a refusal");
     let b = a;
     assert_eq!(format!("{a:?}"), syntax(Reason::End, 2));

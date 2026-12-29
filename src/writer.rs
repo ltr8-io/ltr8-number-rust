@@ -42,8 +42,9 @@ pub enum Rounding {
 /// [`FloatFormat::write`](crate::FloatFormat::write).
 ///
 /// A value of more integer digits, once rounded, than `max_integer_digits` is refused as
-/// [`NumberParserError::MaxIntegerDigits`], judged from its exponent before any digit is written
-/// out. A text longer than [`LONGEST`](Self::LONGEST) code points is refused as
+/// [`NumberParserError::MaxIntegerDigits`]. It is judged first from its exponent and the count of
+/// its bits, before any digit is written out, and that settles it but where its integer digits are
+/// within two of the bound: there its digits are written out and then judged. A text longer than [`LONGEST`](Self::LONGEST) code points is refused as
 /// [`DecimalWriterError::TooLong`], before any of it is built: a limit of the writer's own, and no
 /// refusal of the library's.
 ///
@@ -111,8 +112,9 @@ impl fmt::Display for DecimalWriterError {
 impl Error for DecimalWriterError {}
 
 impl DecimalWriter {
-    /// The longest text the writer builds, in code points: 2^29 - 24, the most a string holds in
-    /// V8, so that every port of the library writes the same texts.
+    /// The longest text the writer builds, in code points: 2^29 - 24, 536,870,888. A longer text
+    /// is refused as [`DecimalWriterError::TooLong`] before any of it is built. The hub's
+    /// `docs/surface.md` states the limit for the writer.
     pub const LONGEST: u64 = (1 << 29) - 24;
 
     /// The writer of no option: no rounding, and no places added.
@@ -156,8 +158,22 @@ impl DecimalWriter {
     ) -> Result<(), DecimalWriterError> {
         let (unscaled, scale) = value.as_bigint_and_scale();
         let negative = unscaled.sign() == BigSign::Minus;
-        let written = unscaled.magnitude().to_string().into_bytes();
         let mut exponent = -i128::from(scale);
+        if let Some(most) = self.max_integer_digits {
+            // A value of n bits has more than (n - 1) log10 2 digits, and its integer digits
+            // once rounded are as many as its digits and its exponent at least, where that is 1
+            // or more: so where these are past the bound, it is refused unwritten.
+            let bits = unscaled.bits();
+            if bits > 0 {
+                let least = u128::from(bits - 1) * 30_102_999_566 / 100_000_000_000 + 1;
+                if least as i128 + exponent > i128::from(most) {
+                    return Err(DecimalWriterError::Refused(
+                        NumberParserError::MaxIntegerDigits { bound: most },
+                    ));
+                }
+            }
+        }
+        let written = unscaled.magnitude().to_string().into_bytes();
         let mut digits: Vec<u8> = written;
         if let Some(places) = self.max_fraction_digits {
             let places = i128::from(places);

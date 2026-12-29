@@ -13,8 +13,8 @@ use std::str::FromStr;
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::BigInt;
 use ltr8_number::{
-    ComplexFormat, DecimalFormat, FloatFormat, IntegerFormat, IntegerSize, NumberGrammar,
-    RationalFormat, Width,
+    ComplexFormat, DecimalFormat, DecimalWriter, FloatFormat, IntegerFormat, IntegerSize,
+    NumberGrammar, RationalFormat, Width,
 };
 
 /// Counts the allocations of the thread that asks, so that the harness's own are not counted.
@@ -307,10 +307,27 @@ fn a_write_reserves_once() {
     let mut text = String::with_capacity(64);
     let (count, answer) = counted(|| FloatFormat::STANDARD.write(&mut text, 0.1));
     assert_eq!((count, answer), (0, Ok(())));
+    // A tie of the fewest digits is judged on the stack.
+    text.clear();
+    let (count, answer) =
+        counted(|| FloatFormat::STANDARD.write(&mut text, f64::from_bits(0x406d_51f6_4000_0000)));
+    assert_eq!(
+        (count, answer, text.as_str()),
+        (0, Ok(()), "234.56130981445312")
+    );
     let mut text = String::new();
     let (count, answer) = counted(|| IntegerFormat::STANDARD.write_i64(&mut text, -42));
     assert_eq!((count, answer), (1, Ok(())));
     let (count, answer) = counted(|| FloatFormat::STANDARD.write(&mut text, f64::NAN));
+    assert!(answer.is_err());
+    assert_eq!(count, 0);
+    // A value of a million digits past the writer's max_integer_digits is refused unwritten.
+    let writer = DecimalWriter::builder()
+        .max_integer_digits(12)
+        .build()
+        .expect("a writer");
+    let vast = BigDecimal::new(BigInt::from(1u8) << 3_321_928usize, 999_000);
+    let (count, answer) = counted(|| writer.write(&mut text, &vast));
     assert!(answer.is_err());
     assert_eq!(count, 0);
 }
