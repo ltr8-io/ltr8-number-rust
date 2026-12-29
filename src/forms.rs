@@ -319,6 +319,16 @@ impl<'t> BasedIntegerForm<'t> {
         is_minus(self.sign)
     }
 
+    /// The magnitude, where a `u128` holds it.
+    pub(crate) fn magnitude(self) -> Option<u128> {
+        without_separators(self.digits).try_fold(0u128, |value, digit| {
+            let digit = char::from(digit).to_digit(self.radix)?;
+            value
+                .checked_mul(self.radix.into())?
+                .checked_add(digit.into())
+        })
+    }
+
     fn to_binary(self) -> Binary {
         Binary::of_digits(without_separators(self.digits), self.radix)
     }

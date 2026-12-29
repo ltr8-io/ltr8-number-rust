@@ -76,8 +76,9 @@ option, which `Default` answers.
 | `ComplexFormat` | `read` to a `Complex`, two `BigDecimal` parts, `1.5-2i` | none |
 
 Each read has a `try_` form, which answers an `Option` and makes no error, and `read_str`, which
-judges a text and answers it as given. `is_valid` answers whether `read` reads a text, and makes no
-error. A `RationalFormat` and a `ComplexFormat` have `read_value`, which hands the parts to a
+judges a text and answers it as given. `is_valid` answers whether `read` reads a text. It makes no
+error, and neither it nor `is_writable` takes the heap, but to judge a step, or a bound or a size
+against an integer in base 16, 8 or 2 of more than 128 bits. A `RationalFormat` and a `ComplexFormat` have `read_value`, which hands the parts to a
 function of the caller's.
 
 Each write appends to a `Sink`, a `String` or a `Vec<u8>`: `write` of the value, `write_str` of a

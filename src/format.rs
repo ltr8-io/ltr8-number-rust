@@ -68,6 +68,12 @@ fn judge_value(
             if unjudged {
                 return Ok(());
             }
+            // Of a magnitude of 128 bits or fewer, the digits are found on the stack.
+            if let Some(magnitude) = form.magnitude() {
+                let digits = Digits::of_u128(magnitude);
+                let exact = Exact::new(form.is_negative(), digits.as_bytes().iter().copied(), 0);
+                return check(bounds, &exact, judge);
+            }
             let digits = form.to_bigint().magnitude().to_string().into_bytes();
             let exact = Exact::new(form.is_negative(), digits.iter().copied(), 0);
             check(bounds, &exact, judge)

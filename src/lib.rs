@@ -34,6 +34,7 @@
 //! is at a power of ten from -6,176 to 6,144, IEEE 754 decimal128's.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 extern crate alloc;
 

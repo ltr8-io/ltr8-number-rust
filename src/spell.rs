@@ -92,7 +92,11 @@ impl Digits {
         &self.bytes[self.start..]
     }
 
-    pub(crate) fn of_u64(mut value: u64) -> Self {
+    pub(crate) fn of_u64(value: u64) -> Self {
+        Self::of_u128(value.into())
+    }
+
+    pub(crate) fn of_u128(mut value: u128) -> Self {
         let mut digits = Self {
             bytes: [0; 1100],
             start: 1100,
