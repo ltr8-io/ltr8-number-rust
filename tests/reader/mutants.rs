@@ -780,6 +780,10 @@ pub fn each_hold_turned_off_lets_a_plant_pass(make: fn() -> Adapter) {
         if !proof() {
             return true;
         }
+        println!(
+            "NOT HELD: the hold {hold:?} is proved on the made-up library alone, the port's suite \
+             and surface giving nothing it holds by"
+        );
         proved.insert(hold, format!("{by}, of the made-up library"));
         false
     });

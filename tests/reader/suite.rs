@@ -119,6 +119,10 @@ pub struct Plant {
     /// Whether each refusal's message is planted to hold the first three code points of the text
     /// it refused.
     pub leak_run: bool,
+    /// Whether each refusal's message is planted to hold the text's first run of three marks of
+    /// punctuation, its name changed where the run holds no `~`: punctuation the grammar reads,
+    /// moved, changes the reason, and the words still hold it.
+    pub leak_punctuation: bool,
     /// Whether each refusal's message is planted to hold a figure of the text it refused.
     pub words_of_text: bool,
     /// Whether a format is planted unequal to one rebuilt, and to `STANDARD`.
@@ -170,6 +174,7 @@ impl Plant {
             leak,
             leak_hex,
             leak_run,
+            leak_punctuation,
             words_of_text,
             unequal,
             foreign_options,
@@ -193,6 +198,7 @@ impl Plant {
                 *leak,
                 *leak_hex,
                 *leak_run,
+                *leak_punctuation,
                 *words_of_text,
                 *unequal,
                 *foreign_options,

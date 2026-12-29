@@ -830,6 +830,15 @@ pub fn surface_faults(hub: &Hub) -> Vec<String> {
         }
         let crate_root = format!("{}::", adapter.crate_name);
         receiver_faults(adapter, &crate_root, &mut faults);
+        for f in &adapter.formats {
+            for name in f.forms_unvalued() {
+                faults.push(format!(
+                    "the format {} marks {name} as answering the form, and states no value of a \
+                     form",
+                    f.name()
+                ));
+            }
+        }
         // A type that serves several formats is asked by them all: its members are those any of
         // them asks or names unasked.
         let mut of_type: BTreeMap<String, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();

@@ -299,7 +299,7 @@ pub fn the_readme_s_figures_and_tables_are_read() {
             "TRUNCATED"
         ]
     );
-    let total = made_up::README.replace("| Total | 15 |", "| Total | 16 |");
+    let total = made_up::README.replace("| Total | 16 |", "| Total | 17 |");
     assert!(
         read_readme(Some(&total)).is_err(),
         "a total the rows do not sum to was read"
@@ -316,7 +316,7 @@ pub fn a_library_of_no_formats_fits() {
     let line = run::run(&opened, true);
     println!("{}", line.text());
     assert!(line.ok(), "the made-up hub: {}", line.text());
-    assert_eq!((line.cases, line.run, line.passed), (15, 15, 15));
+    assert_eq!((line.cases, line.run, line.passed), (16, 16, 16));
 }
 
 /// The index a port counts in UTF-16 units, stated so, is mapped to the hub's code points; the
@@ -450,6 +450,19 @@ pub fn a_run_of_the_text_moving_with_it_fails_and_the_crate_s_words_pass() {
             .iter()
             .any(|f| f.contains("write_digit_free(a str, String)")),
         "a write's refusal holding the text passed: {planted:#?}"
+    );
+    // Three marks of the grammar's punctuation from the input, whose moving changes the reason.
+    let planted = made_up_run(Plant {
+        leak_punctuation: true,
+        ..Plant::default()
+    });
+    assert!(
+        planted
+            .iter()
+            .any(|f| f.starts_with("refusals.digit-free.5")
+                && f.contains("digit_free(str)")
+                && f.contains("moves with it")),
+        "a run of the input's punctuation in the words passed: {planted:#?}"
     );
 }
 
@@ -1124,5 +1137,22 @@ pub fn a_read_of_a_form_and_a_read_of_its_value_are_held_apart() {
     assert!(
         unformed.iter().any(|f| f.contains("parse(str) answered")),
         "a read of the form held to the value: {unformed:?}"
+    );
+    // A read marked as answering the form, of a format that states no value of one.
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    let at = adapter
+        .formats
+        .iter()
+        .position(|f| f.name() == "octet")
+        .expect("the octet format");
+    let parse = crate::asks!(read_str, made_up::octet_fields => |f, t| Octet::parse(t));
+    adapter.formats[at] = made_up::octet_format_formed(vec![parse.answers_form()], None);
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let faults = super::surface::surface_faults(&opened);
+    assert!(
+        faults
+            .iter()
+            .any(|f| f.contains("states no value of a form")),
+        "a read of the form with no value of one passed: {faults:?}"
     );
 }

@@ -179,6 +179,17 @@ pub fn moved(b: u8) -> u8 {
     }
 }
 
+/// The punctuation a run of it alone is moved through, each to the next, the last to the first.
+const PUNCTUATION: &[u8] = b"!#$%&*+,-./:;<=>?@^_|~";
+
+/// A byte of punctuation moved to the next of `PUNCTUATION`; any other kept.
+fn punctuation_moved(b: u8) -> u8 {
+    match PUNCTUATION.iter().position(|p| *p == b) {
+        Some(at) => PUNCTUATION[(at + 1) % PUNCTUATION.len()],
+        None => b,
+    }
+}
+
 /// A byte moved by one: a digit down, or up from `0`; a letter to the next.
 fn nudged(b: u8) -> u8 {
     match b {
@@ -625,8 +636,50 @@ pub fn leak_faults(
                     let alnum: Vec<usize> = (from..to)
                         .filter(|i| item.octets[*i].is_ascii_alphanumeric())
                         .collect();
+                    // A refusal the moved text changes, whose words then hold the moved run where
+                    // they held the run, moves its words with the input, whatever it became.
+                    // A figure the refusal takes from the text moves its words lawfully: only a
+                    // refusal of the same figures, whatever its kind and name, is held so.
+                    let moves = |other: &Port, altered: &[u8]| {
+                        let (a, b) = (&port.said, &other.said);
+                        if (&a.figures, a.count, &a.bound) != (&b.figures, b.count, &b.bound) {
+                            return false;
+                        }
+                        let new = &altered[from..to];
+                        words_of(port)
+                            .iter()
+                            .zip(words_of(other).iter())
+                            .any(|(a, b)| {
+                                contains(a.1.as_bytes(), run)
+                                    && contains(b.1.as_bytes(), new)
+                                    && !contains(b.1.as_bytes(), run)
+                            })
+                    };
+                    let leaks = |faults: &mut Vec<String>| {
+                        fault(
+                            faults,
+                            format!(
+                                "refusal: {what} holds a run of {}, which moves with it",
+                                item.what
+                            ),
+                        );
+                    };
                     if alnum.is_empty() {
-                        note(RUN_UNMOVED);
+                        // A run of punctuation alone, each moved to the next of its kind.
+                        let mut altered = item.octets.clone();
+                        for b in &mut altered[from..to] {
+                            *b = punctuation_moved(*b);
+                        }
+                        let other = again(k, &altered);
+                        match other {
+                            Some(other)
+                                if hub.on("the words are the crate's own")
+                                    && moves(&other, &altered) =>
+                            {
+                                leaks(&mut faults)
+                            }
+                            _ => note(RUN_UNMOVED),
+                        }
                         continue;
                     }
                     if alnum.iter().all(|i| proved[k][*i]) {
@@ -639,19 +692,18 @@ pub fn leak_faults(
                             continue;
                         };
                         if !same_refusal(&other) {
+                            if hub.on("the words are the crate's own") && moves(&other, &altered) {
+                                told = true;
+                                leaks(&mut faults);
+                                break;
+                            }
                             continue;
                         }
                         told = true;
                         if same_words(&other) {
                             note(RUN_OWN);
                         } else if hub.on("the words are the crate's own") {
-                            fault(
-                                &mut faults,
-                                format!(
-                                    "refusal: {what} holds a run of {}, which moves with it",
-                                    item.what
-                                ),
-                            );
+                            leaks(&mut faults);
                         }
                         break;
                     }

@@ -1096,13 +1096,18 @@ pub fn each_figure_of_a_refusal_planted_wrong_fails(make: fn() -> Adapter) {
     // A plant that changes no refusal of the port, as of a length no refusal of it counts, is
     // no plant of it, and is not counted.
     fn planted(wrong: fn(&mut Port), port: &mut Port, changed: &AtomicBool) {
-        let before = (port.said.clone(), port.variant.clone(), port.debug.clone());
+        let words = |p: &Port| {
+            (
+                p.said.clone(),
+                p.variant.clone(),
+                p.debug.clone(),
+                p.fields.clone(),
+            )
+        };
+        let before = words(port);
         let (type_name, sourceless) = (port.type_name, port.sourceless);
         wrong(port);
-        if before != (port.said.clone(), port.variant.clone(), port.debug.clone())
-            || type_name != port.type_name
-            || sourceless != port.sourceless
-        {
+        if before != words(port) || type_name != port.type_name || sourceless != port.sourceless {
             changed.store(true, Ordering::Relaxed);
         }
     }
@@ -1132,7 +1137,11 @@ pub fn each_figure_of_a_refusal_planted_wrong_fails(make: fn() -> Adapter) {
         let mut cases: Vec<usize> = asked.values().flatten().copied().collect();
         cases.sort_unstable();
         cases.dedup();
-        if !fails_some(&hub, &cases) && changed.load(Ordering::Relaxed) {
+        // The run first, which tells whether the plant changed a refusal.
+        let failed = fails_some(&hub, &cases);
+        if !changed.load(Ordering::Relaxed) {
+            println!("NOT HELD: the refusal plant {what:?} changed no refusal of the port");
+        } else if !failed {
             passed.push(what);
         }
     }

@@ -92,9 +92,9 @@ No option of this library is a writer's.
 | Family | Cases | What it aims at |
 |---|---:|---|
 | [`counts`](counts.json) | 5 | Letters counted, and a limit passed or not |
-| [`refusals`](refusals.json) | 7 | Octets that are not UTF-8, and a digit where none belongs |
+| [`refusals`](refusals.json) | 8 | Octets that are not UTF-8, and a digit where none belongs |
 | [`octets`](octets.json) | 3 | An octet's digits, a number above 255, and a character of none |
-| Total | 15 | |
+| Total | 16 | |
 ";
 
 /// The name of the pin's line in the made-up port's script.
@@ -139,6 +139,9 @@ pub fn families() -> Vec<(&'static str, &'static str, Vec<Json>)> {
                 // The punctuation and a field's name of the refusal's Debug.
                 json!({"id": "refusals.digit-free.4", "format": "digit-free",
                     "input": "x, digit: 5 }", "refused": {"reason": "DIGIT", "index": 10}}),
+                // Three marks of punctuation before the digit, which no refusal holds.
+                json!({"id": "refusals.digit-free.5", "format": "digit-free", "input": "~/%7",
+                    "refused": {"reason": "DIGIT", "index": 3}}),
             ],
         ),
         (
@@ -464,7 +467,7 @@ pub fn octet_format_received(
 
 /// The figures of a run of the made-up hub.
 pub const COUNTS: Counts = Counts {
-    run: 15,
+    run: 16,
     left_out: &[],
     skipped: &[],
     asked: &[
@@ -474,27 +477,29 @@ pub const COUNTS: Counts = Counts {
         ),
         (
             "digit-free: digit_free(a range of a str in its own characters)",
-            4,
+            5,
         ),
-        ("digit-free: digit_free(a range of a str)", 4),
-        ("digit-free: digit_free(str)", 4),
+        ("digit-free: digit_free(a range of a str)", 5),
+        ("digit-free: digit_free(str)", 5),
         ("digit-free: held by an altered read", 9),
         ("digit-free: held by an altered write", 24),
-        ("digit-free: make", 4),
+        ("digit-free: make", 5),
+        ("digit-free: nothing to alter", 3),
+        ("digit-free: nothing to alter of a write", 8),
         (
             "digit-free: write_digit_free(a range of a str, String with room)",
-            4,
+            5,
         ),
-        ("digit-free: write_digit_free(a range of a str, String)", 4),
+        ("digit-free: write_digit_free(a range of a str, String)", 5),
         (
             "digit-free: write_digit_free(a range of a str, Vec<u8> with room)",
-            4,
+            5,
         ),
-        ("digit-free: write_digit_free(a range of a str, Vec<u8>)", 4),
-        ("digit-free: write_digit_free(a str, String with room)", 4),
-        ("digit-free: write_digit_free(a str, String)", 4),
-        ("digit-free: write_digit_free(a str, Vec<u8> with room)", 4),
-        ("digit-free: write_digit_free(a str, Vec<u8>)", 4),
+        ("digit-free: write_digit_free(a range of a str, Vec<u8>)", 5),
+        ("digit-free: write_digit_free(a str, String with room)", 5),
+        ("digit-free: write_digit_free(a str, String)", 5),
+        ("digit-free: write_digit_free(a str, Vec<u8> with room)", 5),
+        ("digit-free: write_digit_free(a str, Vec<u8>)", 5),
         (
             "letters-more-than: letters_more_than(a range of a str in its own characters)",
             2,

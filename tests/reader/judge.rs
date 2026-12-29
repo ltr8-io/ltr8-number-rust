@@ -129,6 +129,8 @@ pub trait Asks {
     fn members_of_others(&self) -> Vec<(&'static str, &'static str)>;
     /// The name the adapter states the format of no option by, as `STANDARD`.
     fn standard_name(&self) -> Option<&'static str>;
+    /// The reads marked as answering the form, where the format states no value of a form.
+    fn forms_unvalued(&self) -> Vec<&'static str>;
     /// The full name of the type its reads answer.
     fn value_type(&self) -> &'static str;
     fn writer_limits(&self) -> &[(&'static str, &'static str)];
@@ -466,6 +468,18 @@ fn planted_words(hub: &Hub, read: &[u8], port: &mut Port) {
     if hub.plant.leak_run {
         let run: String = String::from_utf8_lossy(read).chars().take(3).collect();
         port.display.push_str(&format!(" ({run})"));
+    }
+    if hub.plant.leak_punctuation {
+        let marks = read
+            .windows(3)
+            .find(|w| w.iter().all(u8::is_ascii_punctuation))
+            .map(|w| String::from_utf8_lossy(w).to_string());
+        if let Some(marks) = marks {
+            port.display.push_str(&format!(" ({marks})"));
+            if !marks.contains('~') {
+                port.said.name.push_str("_MOVED");
+            }
+        }
     }
     if let Some(spell) = hub.plant.leak_spelt {
         port.display.push_str(&format!(" {}", spell(read)));
@@ -2096,6 +2110,17 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
 
     fn own_type(&self) -> &'static str {
         std::any::type_name::<F>()
+    }
+
+    fn forms_unvalued(&self) -> Vec<&'static str> {
+        if self.form_value.is_some() {
+            return Vec::new();
+        }
+        self.reads
+            .iter()
+            .filter(|e| e.form)
+            .map(|e| e.name)
+            .collect()
     }
 
     fn standard_name(&self) -> Option<&'static str> {
