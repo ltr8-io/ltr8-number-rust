@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::adapter::{Member, short_type};
+use super::adapter::{Adapter, Member, short_type};
 use super::suite::Hub;
 
 /// The source of a crate: each file under its roots.
@@ -257,9 +257,11 @@ fn items_of(body: &str) -> (BTreeSet<String>, Vec<String>) {
 
 /// The forms of a text a function's signature takes, each a member of its own that an entry
 /// asks or the adapter names unasked: `&str` and octets, of `AsRef<[u8]>`; `&str`, of `&str`
-/// or `AsRef<str>`; octets, of `&[u8]`.
+/// or `AsRef<str>`; octets, of `&[u8]`. Only the parameters' own types and bounds are read:
+/// not the type returned, and not the arguments of a closure's type.
 pub fn text_forms(signature: &str) -> Vec<&'static str> {
-    let flat: String = signature.split_whitespace().collect();
+    let spaced = signature.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat: String = parameters_of(&spaced).split_whitespace().collect();
     let bytes = flat.contains("AsRef<[u8]>");
     let mut out = Vec::new();
     if bytes || flat.contains("&str") || flat.contains("AsRef<str>") {
@@ -269,6 +271,70 @@ pub fn text_forms(signature: &str) -> Vec<&'static str> {
         out.push(OCTETS_FORM);
     }
     out
+}
+
+/// A signature, its spaces single, with the type it returns and each closure type's arguments
+/// and return left out: its generics, its parameters and its `where` clause.
+fn parameters_of(flat: &str) -> String {
+    let mut text = flat.to_string();
+    // The type returned: after the parameters' closing parenthesis, up to a `where`. The
+    // parameters open at the first parenthesis outside the generics.
+    let mut angle = 0i32;
+    let mut open_at = None;
+    for (i, b) in text.bytes().enumerate() {
+        match b {
+            b'<' => angle += 1,
+            b'>' if i > 0 && text.as_bytes()[i - 1] != b'-' => angle -= 1,
+            b'(' if angle == 0 => {
+                open_at = Some(i);
+                break;
+            }
+            _ => {}
+        }
+    }
+    if let Some(open) = open_at {
+        if let Some(close) = closing(text.as_bytes(), open) {
+            let tail = &text[close + 1..];
+            let kept = tail.find("where").map_or("", |w| &tail[w..]).to_string();
+            text = format!("{}{kept}", &text[..=close]);
+        }
+    }
+    // Each `Fn(..) -> T`, `FnMut`, `FnOnce` and `fn(..) -> T`, by its arguments and return.
+    let word_at = |text: &str, word: &str| {
+        text.match_indices(word).map(|(at, _)| at).find(|&at| {
+            !text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    };
+    for word in ["FnOnce(", "FnMut(", "Fn(", "fn("] {
+        while let Some(at) = word_at(&text, word) {
+            let open = at + word.len() - 1;
+            let Some(close) = closing(text.as_bytes(), open) else {
+                break;
+            };
+            let mut end = close + 1;
+            let after = text[end..].trim_start();
+            if after.starts_with("->") {
+                let bytes = text.as_bytes();
+                let mut depth = 0i32;
+                end = text.len() - after.len() + 2;
+                while end < bytes.len() {
+                    match bytes[end] {
+                        b'<' | b'(' | b'[' => depth += 1,
+                        b'>' | b')' | b']' if depth == 0 => break,
+                        b'>' | b')' | b']' => depth -= 1,
+                        b',' | b'+' | b'{' if depth == 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+            }
+            text.replace_range(at..end, "closure");
+        }
+    }
+    text
 }
 
 /// The forms of a text a read is asked in, as the members' names write them.
@@ -605,7 +671,13 @@ pub fn hand_built(files: &[(PathBuf, String)]) -> Vec<String> {
 pub fn macro_debug_faults(surface: &Surface, stated: &[(&str, &str)]) -> Vec<String> {
     let mut faults = Vec::new();
     for (ty, mac) in stated {
-        if !surface.macro_derives.contains(*mac) {
+        // A type the crate declares itself is no macro's, whatever an invocation names.
+        if surface.derived.contains(*ty) || surface.by_hand.contains(*ty) {
+            faults.push(format!(
+                "the adapter states {ty} declared by the macro {mac}, and the crate declares it \
+                 outside a macro"
+            ));
+        } else if !surface.macro_derives.contains(*mac) {
             faults.push(format!(
                 "the adapter states {ty} declared by the macro {mac}, whose rules derive no \
                  Debug of a type they declare"
@@ -688,6 +760,39 @@ fn exports_of(text: &str) -> BTreeSet<String> {
     out
 }
 
+/// A receiver is a type of the crate, of a format whose `F` is not, and no format's `F`: else
+/// a receiver would take a format type's members from the hold of its own entries.
+fn receiver_faults(adapter: &Adapter, crate_root: &str, faults: &mut Vec<String>) {
+    let own: BTreeSet<&str> = adapter
+        .formats
+        .iter()
+        .map(|f| f.own_type().trim_start_matches('&'))
+        .collect();
+    for f in &adapter.formats {
+        let Some(receiver) = f.receiver() else {
+            continue;
+        };
+        let name = f.name();
+        if !receiver.starts_with(crate_root) {
+            faults.push(format!(
+                "the format {name} names the receiver {receiver}, which is no type of the crate"
+            ));
+        }
+        if f.own_type().trim_start_matches('&').starts_with(crate_root) {
+            faults.push(format!(
+                "the format {name} names the receiver {receiver}, and its own type {} is the \
+                 crate's",
+                f.own_type()
+            ));
+        }
+        if own.contains(receiver) {
+            faults.push(format!(
+                "the format {name} names the receiver {receiver}, which is a format's own type"
+            ));
+        }
+    }
+}
+
 /// The surface held: each export asked or set aside, each member of each format asked or named
 /// unasked, both ways, and each error type's `Debug` derived.
 pub fn surface_faults(hub: &Hub) -> Vec<String> {
@@ -724,6 +829,7 @@ pub fn surface_faults(hub: &Hub) -> Vec<String> {
             }
         }
         let crate_root = format!("{}::", adapter.crate_name);
+        receiver_faults(adapter, &crate_root, &mut faults);
         // A type that serves several formats is asked by them all: its members are those any of
         // them asks or names unasked.
         let mut of_type: BTreeMap<String, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
@@ -735,6 +841,20 @@ pub fn surface_faults(hub: &Hub) -> Vec<String> {
                 let held = of_type.entry(short_type(ty).to_string()).or_default();
                 held.0.extend(entries);
                 held.1.extend(unasked.iter().map(|(n, _)| *n));
+            }
+            for (other, name) in f.members_of_others() {
+                if !other.starts_with(&crate_root) {
+                    faults.push(format!(
+                        "the format {} asks {name} of {other}, which is no type of the crate",
+                        f.name()
+                    ));
+                    continue;
+                }
+                of_type
+                    .entry(short_type(other).to_string())
+                    .or_default()
+                    .0
+                    .insert(name);
             }
         }
         for (ty, (entries, unasked)) in &of_type {
@@ -764,7 +884,12 @@ pub fn surface_faults(hub: &Hub) -> Vec<String> {
                 }
             }
             for name in entries.iter().chain(unasked.iter()) {
-                if !members.contains(*name) {
+                // A form of a member the source has is the entry's, whether its signature takes
+                // that form or not: a write states the forms of its value both.
+                let of_member = name
+                    .split_once('(')
+                    .is_some_and(|(bare, _)| members.contains(bare));
+                if !members.contains(*name) && !of_member {
                     faults.push(format!(
                         "the adapter names {ty}::{name}, which the source of {ty} has not"
                     ));

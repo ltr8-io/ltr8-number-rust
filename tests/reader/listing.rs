@@ -168,6 +168,31 @@ fn tables_of_names_faults(hub: &Hub) -> Vec<String> {
     let Some(readme) = &hub.readme else {
         return faults;
     };
+    // Each `index` cell of a reason, in every table, against what some format's listing says of
+    // it: a cell of one table is held where another table's cell says otherwise.
+    if hub.on("the index column") {
+        let mut listed: BTreeMap<&str, BTreeSet<bool>> = BTreeMap::new();
+        for f in &hub.adapter.formats {
+            for (reason, states) in &f.listing().reasons {
+                listed.entry(*reason).or_default().insert(*states);
+            }
+        }
+        for (reason, cells) in &readme.indexes {
+            let Some(states) = listed.get(reason.as_str()) else {
+                continue;
+            };
+            for cell in cells.difference(states) {
+                let said = if *cell {
+                    "names an index"
+                } else {
+                    "names no index"
+                };
+                faults.push(format!(
+                    "a table of reasons says {reason} {said}, and no format's listing says so"
+                ));
+            }
+        }
+    }
     for f in &hub.adapter.formats {
         let name = f.name();
         let listing = f.listing();

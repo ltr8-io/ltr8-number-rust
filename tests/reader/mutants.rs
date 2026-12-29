@@ -404,6 +404,20 @@ fn whole_plants() -> Vec<(&'static str, MakePlant)> {
                 ..Plant::default()
             }),
         ),
+        (
+            "one sink's refusal of a spelling more, which a write's own judgement reads not",
+            Box::new(|| Plant {
+                wrote: Some(Box::new(|tallied, wrote| {
+                    if tallied.contains("(Vec<u8>)") {
+                        if let Err(port) = &mut wrote.answer {
+                            let planted = Value::from("planted by one sink");
+                            port.said.spellings.insert("planted".into(), planted);
+                        }
+                    }
+                })),
+                ..Plant::default()
+            }),
+        ),
     ];
     for step in ["read back", "read again", "write again"] {
         out.push((
@@ -488,6 +502,16 @@ fn proof(hub: &mut Hub, cases: &[Case], at: &[usize], hold: &'static str) -> Opt
             };
             if kills(hub, case, hold, &drop) {
                 return Some(format!("{name} left unasked, of {}", case.id));
+            }
+        }
+    }
+    // A plant of a whole kind, of every case past the sample, until one fails by it: a hold's
+    // proof is not left to which cases a suite happens to sample.
+    let plants = whole_plants();
+    for &i in at.iter().filter(|i| !sampled.contains(i)) {
+        for (what, make) in &plants {
+            if kills(hub, &cases[i], hold, make.as_ref()) {
+                return Some(format!("{what}, of {}", cases[i].id));
             }
         }
     }
@@ -747,6 +771,18 @@ pub fn each_hold_turned_off_lets_a_plant_pass(make: fn() -> Adapter) {
             None => unproved.push(hold),
         }
     }
+    // A hold the port's suite or surface gives nothing to hold by is proved on the made-up
+    // library, by a plant there: its proof is not left to what a port happens to hold.
+    unproved.retain(|hold| {
+        let Some((_, by, proof)) = MADE_UP_PROOFS.iter().find(|(h, _, _)| h == hold) else {
+            return true;
+        };
+        if !proof() {
+            return true;
+        }
+        proved.insert(hold, format!("{by}, of the made-up library"));
+        false
+    });
     for (hold, by) in &proved {
         println!("the hold {hold:?} is proved by {by}");
     }
@@ -760,4 +796,84 @@ pub fn each_hold_turned_off_lets_a_plant_pass(make: fn() -> Adapter) {
         unproved.is_empty(),
         "holds turned off that nothing proves: {unproved:?}"
     );
+}
+
+/// The holds proved on the made-up library, where a port may have nothing they hold by: each
+/// with its plant, which fails with the hold on and passes with it off.
+pub const MADE_UP_PROOFS: [(&str, &str, fn() -> bool); 2] = [
+    (
+        "the members of a value",
+        "a member of Octet left unstated",
+        made_up_value_member,
+    ),
+    (
+        "partner is refused for the bound",
+        "a partner refused for another bound found first",
+        made_up_partner,
+    ),
+];
+
+fn made_up_value_member() -> bool {
+    use super::adapter::Unit;
+    use super::made_up::{self, MadeUpHub};
+    let hub = MadeUpHub::new(None);
+    let faults = |less: bool, off: Option<&'static str>| {
+        let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+        if less {
+            for (_, members) in adapter.value_members.iter_mut() {
+                let fewer: Vec<_> = members.iter().skip(1).copied().collect();
+                *members = Box::leak(fewer.into_boxed_slice());
+            }
+        }
+        let mut plant = Plant::default();
+        plant.off.extend(off);
+        let mut out =
+            super::surface::surface_faults(&open_hub_at(&adapter, &hub.root(), plant, None));
+        out.sort();
+        out
+    };
+    let hold = "the members of a value";
+    faults(true, None) != faults(false, None)
+        && faults(true, Some(hold)) == faults(false, Some(hold))
+}
+
+fn made_up_partner() -> bool {
+    use super::adapter::Unit;
+    use super::json::Text;
+    use super::made_up::{self, MadeUpHub};
+    use super::suite::{options_key, partner_of};
+    let made = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&made, Unit::Utf16);
+    let mut hub = open_hub_at(&adapter, &made.root(), Plant::default(), None);
+    let refused = |constraint: &str| {
+        let mut r = super::adapter::Options::new();
+        r.insert("constraint".into(), Value::from(constraint));
+        Some(r)
+    };
+    let case = |id: &str, input: &str, written: Option<&str>, constraint: Option<&str>| Case {
+        id: id.into(),
+        format: "digit-free".into(),
+        input: Some(Text::of(input)),
+        written: written.map(Text::of),
+        refused: constraint.and_then(refused),
+        ..Case::default()
+    };
+    let asked = case("partner.asked", "aaaa", Some("ab"), None);
+    let cases = [
+        case("partner.other", "ab", None, Some("min_length")),
+        case("partner.bound", "ab", None, Some("max_length")),
+    ];
+    let key = (
+        "digit-free".to_string(),
+        options_key(None),
+        "ab".to_string(),
+    );
+    hub.partners
+        .insert(key, cases.iter().map(|c| c.id.clone()).collect());
+    hub.families[0].cases.extend(cases);
+    let found = |hub: &Hub| partner_of(hub, &asked, "max_length").map(|c| c.id.clone());
+    let on = found(&hub);
+    hub.plant.off.insert("partner is refused for the bound");
+    let off = found(&hub);
+    on.as_deref() == Some("partner.bound") && off.as_deref() == Some("partner.other")
 }

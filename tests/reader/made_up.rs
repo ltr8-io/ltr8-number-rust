@@ -409,6 +409,36 @@ pub fn octet_format_with(
     reads: Vec<ReadEntry<OctetReader, Octet>>,
     rows: Vec<Refusal>,
 ) -> Box<dyn Asks> {
+    octet_format_received(reads, rows, None)
+}
+
+/// The octet format, its reads those given, and the value of its form where `accepted` is one.
+pub fn octet_format_formed(
+    reads: Vec<ReadEntry<OctetReader, Octet>>,
+    form_value: Option<fn(&Json) -> Json>,
+) -> Box<dyn Asks> {
+    let mut l = listing(&[], &["NOT_DIGIT", "ABOVE_255"]);
+    l.value = Some(integer_shape);
+    let mut f = Format::new(
+        "octet",
+        l,
+        |_| Made::Format(OctetReader::default()),
+        octet_of,
+        octet_fields,
+    );
+    f.reads = reads;
+    f.refusals = refusals();
+    f.form_value = form_value;
+    f.reaches = vec!["Reason"];
+    Box::new(f)
+}
+
+/// The octet format, its reads, its refusals and its receiver those given.
+pub fn octet_format_received(
+    reads: Vec<ReadEntry<OctetReader, Octet>>,
+    rows: Vec<Refusal>,
+    receiver: Option<&'static str>,
+) -> Box<dyn Asks> {
     let mut l = listing(&[], &["NOT_DIGIT", "ABOVE_255"]);
     l.value = Some(integer_shape);
     let mut f = Format::new(
@@ -420,6 +450,14 @@ pub fn octet_format_with(
     );
     f.reads = reads;
     f.refusals = rows;
+    f.receiver = receiver;
+    f.unasked = vec![
+        (
+            "name",
+            "an accessor of the format's own name, which no case states",
+        ),
+        ("judged", "a question of a closure, which no case states"),
+    ];
     f.reaches = vec!["Reason"];
     Box::new(f)
 }

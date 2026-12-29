@@ -9,8 +9,8 @@ use std::fmt::Debug;
 use serde_json::Value;
 
 use super::adapter::{
-    Answer, Gives, HANDED_TEXT, Handed, Kind, Listing, Made, More, Options, Port, ReadEntry,
-    Refusal, THE_TEXT_GIVEN, TOKEN, Takes, Target, Unit, WriteEntry, WriteText, Wrote,
+    A_PART_GIVEN, Answer, Gives, HANDED_TEXT, Handed, Kind, Listing, Made, More, Options, Port,
+    ReadEntry, Refusal, THE_TEXT_GIVEN, TOKEN, Takes, Target, Unit, WriteEntry, WriteText, Wrote,
 };
 use super::forms::{self, Form};
 use super::json::{Json, same_json, shown};
@@ -29,6 +29,9 @@ pub struct Format<F, V> {
     pub standard: Option<(&'static str, F)>,
     /// The format built again from its accessors, where it has them.
     pub rebuilt: Option<fn(&F) -> F>,
+    /// Where `accepted` is a form, the value the hub's README says a read of the form gives, of
+    /// the form: each read is held to it, but a read that answers the form (`answers_form`).
+    pub form_value: Option<fn(&Json) -> Json>,
     /// The full name of the type whose members the entries are, where it is not `F`: a type of
     /// the crate whose own functions read and write, as a value type's `parse`, so that `F` is
     /// the adapter's own and the surface holds the entries as that type's members.
@@ -90,6 +93,7 @@ impl<F, V> Format<F, V> {
             standard: None,
             rebuilt: None,
             receiver: None,
+            form_value: None,
             value,
             fields,
             reads: Vec::new(),
@@ -116,8 +120,15 @@ impl<F, V> Format<F, V> {
 pub trait Asks {
     fn name(&self) -> &'static str;
     fn listing(&self) -> &Listing;
-    /// The full name of the format's type.
+    /// The full name of the type whose members the entries are: the receiver, or `F`.
     fn type_name(&self) -> &'static str;
+    /// The full name of `F`, and the receiver the adapter states, where it states one.
+    fn own_type(&self) -> &'static str;
+    fn receiver(&self) -> Option<&'static str>;
+    /// The entries that are members of another type than the format's, by that type's full name.
+    fn members_of_others(&self) -> Vec<(&'static str, &'static str)>;
+    /// The name the adapter states the format of no option by, as `STANDARD`.
+    fn standard_name(&self) -> Option<&'static str>;
     /// The full name of the type its reads answer.
     fn value_type(&self) -> &'static str;
     fn writer_limits(&self) -> &[(&'static str, &'static str)];
@@ -467,7 +478,7 @@ fn planted_words(hub: &Hub, read: &[u8], port: &mut Port) {
 
 /// Where a value function was handed otherwise than the adapter states of its read, each a
 /// fault; and each call left with the value's parts alone, to be held to the case's value.
-fn handed_faults(hub: &Hub, handed: Option<Handed>, calls: &mut [Json]) -> Vec<String> {
+pub fn handed_faults(hub: &Hub, handed: Option<Handed>, calls: &mut [Json]) -> Vec<String> {
     let mut out = Vec::new();
     if !hub.on("what the value function is handed") {
         return out;
@@ -508,6 +519,15 @@ fn handed_faults(hub: &Hub, handed: Option<Handed>, calls: &mut [Json]) -> Vec<S
                 "handed its value function no text, and the adapter states the text given"
                     .to_string(),
             ),
+            (Handed::PartOrNone, None) => {}
+            (Handed::PartOrNone, Some(text)) => {
+                if text != THE_TEXT_GIVEN && text != A_PART_GIVEN {
+                    out.push(format!(
+                        "handed its value function {text}, and not {A_PART_GIVEN}"
+                    ));
+                }
+                *call = call.get("parts").cloned().unwrap_or(Json::Null);
+            }
         }
     }
     out
@@ -704,9 +724,16 @@ pub fn port_faults(hub: &Hub, refusals: &[Refusal], format: &str, port: &Port) -
         // The hubs spell a run of digits after a letter both ways, `OCTET_ABOVE_255` and
         // `NOT_IPV6`: the names are compared with an underscore before a digit left out of each.
         // A variant that stands for its one name is named by the row, which the surface holds.
+        // It stands only where the library spells the name otherwise.
         let stands = row.is_some_and(|r| r.stands && r.names == [port.said.name.as_str()]);
-        let named = stands || idents.iter().any(|i| same_name(&port.said.name, &snake(i)));
-        if !named {
+        let spelt = idents.iter().any(|i| same_name(&port.said.name, &snake(i)));
+        if stands && spelt {
+            out.push(format!(
+                "the adapter says {} stands for {}, which the error's Debug spells",
+                port.variant, port.said.name
+            ));
+        }
+        if !stands && !spelt {
             out.push(format!(
                 "the adapter reads the name {}, which the error's Debug names not",
                 port.said.name
@@ -884,6 +911,8 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
         move |at: usize| -> Result<usize, String> {
             if asked.octet_index {
                 let len = asked.form.end - asked.form.start;
+                // No wrong answer reaches this bound alone: an octet index maps to itself, and
+                // one past the end differs from every index a case states, which is at most len.
                 return if at <= len {
                     Ok(at)
                 } else {
@@ -950,6 +979,10 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Format<F, V> {
         }
         match (want, &answer) {
             (Want::Accepted(accepted), _) => {
+                let accepted = match self.form_value {
+                    Some(value_of) if !entry.form => &value_of(accepted),
+                    _ => accepted,
+                };
                 if let Some(fault) = self.accepted_fault(hub, accepted, &answer) {
                     out.push(said(fault));
                 }
@@ -2061,6 +2094,36 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
         self.receiver.unwrap_or(std::any::type_name::<F>())
     }
 
+    fn own_type(&self) -> &'static str {
+        std::any::type_name::<F>()
+    }
+
+    fn standard_name(&self) -> Option<&'static str> {
+        self.standard.as_ref().map(|(name, _)| *name)
+    }
+
+    fn members_of_others(&self) -> Vec<(&'static str, &'static str)> {
+        let mut out = Vec::new();
+        for e in &self.reads {
+            if let (Some(ty), false) = (e.member_of, e.standard_only) {
+                let form = match e.takes {
+                    Takes::Str => super::surface::STR_FORM,
+                    Takes::Octets => super::surface::OCTETS_FORM,
+                };
+                out.push((ty, e.name));
+                out.push((
+                    ty,
+                    &*Box::leak(format!("{}({form})", e.name).into_boxed_str()),
+                ));
+            }
+        }
+        out
+    }
+
+    fn receiver(&self) -> Option<&'static str> {
+        self.receiver
+    }
+
     fn value_type(&self) -> &'static str {
         std::any::type_name::<V>()
     }
@@ -2268,14 +2331,18 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
         let mut names: BTreeSet<&'static str> = self
             .reads
             .iter()
-            .filter(|e| !e.standard_only)
+            .filter(|e| !e.standard_only && e.member_of.is_none())
             .map(|e| e.name)
             .collect();
         // Each read by the form of the text it is given, as the surface names the forms.
         let form = |name: &str, form: &str| -> &'static str {
             Box::leak(format!("{name}({form})").into_boxed_str())
         };
-        for e in self.reads.iter().filter(|e| !e.standard_only) {
+        for e in self
+            .reads
+            .iter()
+            .filter(|e| !e.standard_only && e.member_of.is_none())
+        {
             names.insert(form(
                 e.name,
                 match e.takes {
@@ -2284,10 +2351,15 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
                 },
             ));
         }
+        // A write's value may be a text or octets, as of a value of octets: its parameters are
+        // the value's, and no form of a text read.
+        let forms = [super::surface::STR_FORM, super::surface::OCTETS_FORM];
         for entry in self.writes.iter().filter(|e| !e.standard_only) {
             names.insert(entry.name);
+            names.extend(forms.map(|f| form(entry.name, f)));
             if let Some((check, _)) = &entry.check {
                 names.insert(check);
+                names.extend(forms.map(|f| form(check, f)));
             }
         }
         if let Some(entry) = &self.write_text {
@@ -2316,6 +2388,20 @@ impl<F: Clone + PartialEq + Debug + 'static, V: 'static> Asks for Format<F, V> {
                     self.name, entry.name
                 ));
             }
+            if entry.handed == Some(Handed::PartOrNone) {
+                out.push(format!(
+                    "NOT HELD: {}: {} hands its value function a part of the text or none, and \
+                     which calls hand none",
+                    self.name, entry.name
+                ));
+            }
+        }
+        if self.form_value.is_some() {
+            out.push(format!(
+                "NOT HELD: {}: the value of a form is the adapter's function of it, which an \
+                 assessor reads against the README",
+                self.name
+            ));
         }
         if self.value_figures.is_some() {
             out.push(format!(

@@ -170,4 +170,15 @@ impl OctetReader {
             }),
         }
     }
+
+    /// The name of the octet format: an accessor that answers a `&str` and reads no text.
+    pub fn name(&self) -> &str {
+        "octet"
+    }
+
+    /// Whether a judge of a text, given the format's name, holds it: a closure's `&str`, which is
+    /// no text the function reads.
+    pub fn judged(&self, judge: impl Fn(&str) -> bool) -> bool {
+        judge(self.name())
+    }
 }

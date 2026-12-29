@@ -5,6 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 
@@ -869,9 +871,17 @@ fn plant_answers(hub: &mut Hub, name: &str, wrong: Wrong) {
 }
 
 /// The names of the tally that are the questions of an entry point, and not the reader's own.
-fn entries(asked: &BTreeMap<String, Vec<usize>>) -> Vec<(&String, &Vec<usize>)> {
+fn entries<'a>(
+    adapter: &Adapter,
+    asked: &'a BTreeMap<String, Vec<usize>>,
+) -> Vec<(&'a String, &'a Vec<usize>)> {
+    // The standard format's question, by the name the adapter states it by.
+    let standards: Vec<String> = adapter
+        .formats
+        .iter()
+        .filter_map(|f| f.standard_name().map(|s| format!("{}: {s}", f.name())))
+        .collect();
     let own = [
-        ": STANDARD",
         ": make",
         ": rebuilt from its accessors",
         ": read again",
@@ -881,6 +891,7 @@ fn entries(asked: &BTreeMap<String, Vec<usize>>) -> Vec<(&String, &Vec<usize>)> 
     asked
         .iter()
         .filter(|(n, _)| !own.iter().any(|o| n.ends_with(o)))
+        .filter(|(n, _)| !standards.contains(n))
         .filter(|(n, _)| {
             !["held by no ", "declined by "]
                 .iter()
@@ -903,7 +914,7 @@ pub fn each_entry_planted_wrong_fails(make: fn() -> Adapter) {
     let asked = asked_by(&hub);
     let mut passed = Vec::new();
     let mut held = 0;
-    for (name, cases) in entries(&asked) {
+    for (name, cases) in entries(adapter, &asked) {
         for (what, wrong) in ANSWER_PLANTS {
             plant_answers(&mut hub, name, wrong);
             if fails_some(&hub, cases) {
@@ -974,7 +985,7 @@ fn bound_to(p: &mut Port, to: Option<Value>) {
 }
 
 /// Each plant of a figure of a refusal, each one-sided, so that a hold of one side alone fails.
-const REFUSAL_PLANTS: [(&str, fn(&mut Port)); 19] = [
+const REFUSAL_PLANTS: [(&str, fn(&mut Port)); 20] = [
     ("the kind", |p| {
         p.said.kind = if p.said.kind == Kind::Syntax {
             Kind::Constraint
@@ -1046,6 +1057,12 @@ const REFUSAL_PLANTS: [(&str, fn(&mut Port)); 19] = [
             bound_to(p, None);
         }
     }),
+    ("a count that breaks no length, and its field", |p| {
+        let bound = p.said.bound.as_ref().and_then(Value::as_u64);
+        if p.said.name.ends_with("_length") && p.said.count.is_some() && bound.is_some() {
+            count_to(p, bound);
+        }
+    }),
     ("a bound added where none is", |p| {
         if p.said.bound.is_none() {
             p.said.bound = Some(Value::from(0));
@@ -1076,23 +1093,38 @@ pub fn each_figure_of_a_refusal_planted_wrong_fails(make: fn() -> Adapter) {
     let mut hub = open_hub(adapter);
     let asked = asked_by(&hub);
     let mut passed = Vec::new();
+    // A plant that changes no refusal of the port, as of a length no refusal of it counts, is
+    // no plant of it, and is not counted.
+    fn planted(wrong: fn(&mut Port), port: &mut Port, changed: &AtomicBool) {
+        let before = (port.said.clone(), port.variant.clone(), port.debug.clone());
+        let (type_name, sourceless) = (port.type_name, port.sourceless);
+        wrong(port);
+        if before != (port.said.clone(), port.variant.clone(), port.debug.clone())
+            || type_name != port.type_name
+            || sourceless != port.sourceless
+        {
+            changed.store(true, Ordering::Relaxed);
+        }
+    }
     for (what, wrong) in REFUSAL_PLANTS {
+        let changed = Arc::new(AtomicBool::new(false));
+        let (on_read, on_write) = (changed.clone(), changed.clone());
         hub.plant = Plant {
             answer: Some(Box::new(move |_, answer| {
                 if let Answer::Refused(port) = answer {
-                    wrong(port);
+                    planted(wrong, port, &on_read);
                 }
                 if let Answer::Called {
                     answer: Some(Err(port)),
                     ..
                 } = answer
                 {
-                    wrong(port);
+                    planted(wrong, port, &on_read);
                 }
             })),
             wrote: Some(Box::new(move |_, wrote| {
                 if let Err(port) = &mut wrote.answer {
-                    wrong(port);
+                    planted(wrong, port, &on_write);
                 }
             })),
             ..Plant::default()
@@ -1100,7 +1132,7 @@ pub fn each_figure_of_a_refusal_planted_wrong_fails(make: fn() -> Adapter) {
         let mut cases: Vec<usize> = asked.values().flatten().copied().collect();
         cases.sort_unstable();
         cases.dedup();
-        if !fails_some(&hub, &cases) {
+        if !fails_some(&hub, &cases) && changed.load(Ordering::Relaxed) {
             passed.push(what);
         }
     }
@@ -1261,7 +1293,7 @@ pub fn a_refusal_from_a_quiet_read_or_a_check_fails(make: fn() -> Adapter) {
     let asked = asked_by(&hub);
     let mut passed = Vec::new();
     let mut held = 0;
-    let quiet = entries(&asked)
+    let quiet = entries(adapter, &asked)
         .into_iter()
         .filter(|(n, _)| n.contains(": try_") || n.contains(": is_"));
     for (name, cases) in quiet {

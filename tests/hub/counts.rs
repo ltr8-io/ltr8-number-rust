@@ -284,11 +284,11 @@ pub const COUNTS: Counts = Counts {
         ("complex: STANDARD", 357),
         (
             "complex: a run of the input in its words, held by no altered ask",
-            2180,
+            2834,
         ),
-        ("complex: held by an altered read", 15438),
+        ("complex: held by an altered read", 23157),
         ("complex: held by an altered write", 9984),
-        ("complex: held by no altered read", 1560),
+        ("complex: held by no altered read", 2340),
         ("complex: held by no altered write", 1064),
         (
             "complex: held by no format: an option below 0, which no u64 holds, so that no program can give it",
@@ -313,8 +313,20 @@ pub const COUNTS: Counts = Counts {
         ("complex: is_writable_str(a range of a str)", 2021),
         ("complex: is_writable_str(a str)", 2021),
         ("complex: make", 1835),
-        ("complex: nothing to alter", 1308),
+        ("complex: nothing to alter", 1962),
         ("complex: nothing to alter of a write", 816),
+        (
+            "complex: parse_complex(a range of a str in its own characters)",
+            2009,
+        ),
+        ("complex: parse_complex(a range of a str)", 2021),
+        (
+            "complex: parse_complex(a range of octets in its own characters)",
+            2130,
+        ),
+        ("complex: parse_complex(a range of octets)", 2142),
+        ("complex: parse_complex(octets)", 2142),
+        ("complex: parse_complex(str)", 2021),
         ("complex: read back", 491),
         (
             "complex: read(a range of a str in its own characters)",
@@ -858,11 +870,11 @@ pub const COUNTS: Counts = Counts {
         ("rational: STANDARD", 255),
         (
             "rational: a run of the input in its words, held by no altered ask",
-            1900,
+            2470,
         ),
-        ("rational: held by an altered read", 13374),
+        ("rational: held by an altered read", 20061),
         ("rational: held by an altered write", 8688),
-        ("rational: held by no altered read", 1224),
+        ("rational: held by no altered read", 1836),
         ("rational: held by no altered write", 816),
         (
             "rational: held by no format: an option below 0, which no u64 holds, so that no program can give it",
@@ -885,8 +897,20 @@ pub const COUNTS: Counts = Counts {
         ("rational: is_writable_str(a range of a str)", 1456),
         ("rational: is_writable_str(a str)", 1456),
         ("rational: make", 1366),
-        ("rational: nothing to alter", 688),
+        ("rational: nothing to alter", 1032),
         ("rational: nothing to alter of a write", 288),
+        (
+            "rational: parse_rational(a range of a str in its own characters)",
+            1454,
+        ),
+        ("rational: parse_rational(a range of a str)", 1456),
+        (
+            "rational: parse_rational(a range of octets in its own characters)",
+            1571,
+        ),
+        ("rational: parse_rational(a range of octets)", 1573),
+        ("rational: parse_rational(octets)", 1573),
+        ("rational: parse_rational(str)", 1456),
         (
             "rational: read(a range of a str in its own characters)",
             1454,

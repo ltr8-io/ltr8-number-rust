@@ -13,7 +13,7 @@ use super::runner::{Run, Test, asked};
 use super::suite::{Plant, open_hub_at, pin_in};
 
 /// Every test of the reader's own, by its name.
-pub const TESTS: [Test; 18] = [
+pub const TESTS: [Test; 22] = [
     own(
         "the_runner_refuses_what_would_run_fewer_tests",
         the_runner_refuses_what_would_run_fewer_tests,
@@ -66,6 +66,22 @@ pub const TESTS: [Test; 18] = [
     own(
         "a_format_of_a_value_type_s_own_read_names_its_receiver",
         a_format_of_a_value_type_s_own_read_names_its_receiver,
+    ),
+    own(
+        "a_count_that_breaks_no_length_fails",
+        a_count_that_breaks_no_length_fails,
+    ),
+    own(
+        "a_value_function_handed_a_part_of_the_text_or_none_is_held",
+        a_value_function_handed_a_part_of_the_text_or_none_is_held,
+    ),
+    own(
+        "the_holds_proved_on_the_made_up_library_are_proved",
+        the_holds_proved_on_the_made_up_library_are_proved,
+    ),
+    own(
+        "a_read_of_a_form_and_a_read_of_its_value_are_held_apart",
+        a_read_of_a_form_and_a_read_of_its_value_are_held_apart,
     ),
     own(
         "an_entry_is_held_by_the_form_of_its_text",
@@ -712,12 +728,49 @@ pub fn a_declaration_and_an_index_cell_are_held_both_ways() {
             opened.faults
         );
     }
+    // One row of two says no index: held by the row, not by the reason's cells together.
+    let planted = made_up::README.replace(
+        row,
+        &format!("{row}\n{}", row.replace("that character", "absent")),
+    );
+    let hub = MadeUpHub::new(Some(&planted));
+    let adapter = made_up::adapter(&hub, Unit::Utf16);
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    assert!(
+        opened
+            .faults
+            .iter()
+            .any(|f| f.contains("says DIGIT names no index, and no format's")),
+        "one index cell of two passed: {:?}",
+        opened.faults
+    );
 }
 
 /// A method that takes a text as `&str` and as octets is asked in each form: the made-up
 /// reader's `read`, its read of octets left out while its read of a text stays, is a fault that
 /// names the form.
 pub fn an_entry_is_held_by_the_form_of_its_text() {
+    use super::surface::{OCTETS_FORM, STR_FORM, text_forms};
+    // The forms are of the parameters alone: not of the type returned, nor a closure's.
+    for (signature, forms) in [
+        ("name(&self) -> &str", &[][..]),
+        ("judged(&self, judge: impl Fn(&str) -> bool) -> bool", &[]),
+        ("each<J: FnMut(&[u8]) -> &str>(&self, j: J) -> &str", &[]),
+        (
+            "read<T: AsRef<[u8]> + ?Sized>(&self, text: &T) -> Result<Octet, E>",
+            &[STR_FORM, OCTETS_FORM],
+        ),
+        (
+            "expand(&self, text: &str, f: fn(&[u8]) -> bool)",
+            &[STR_FORM],
+        ),
+        (
+            "write<S>(&self, sink: &mut S, octets: &[u8]) -> Result<(), E>",
+            &[OCTETS_FORM],
+        ),
+    ] {
+        assert_eq!(text_forms(signature), forms, "{signature}");
+    }
     let hub = MadeUpHub::new(None);
     let mut adapter = made_up::adapter(&hub, Unit::Utf16);
     let at = adapter
@@ -740,7 +793,7 @@ pub fn an_entry_is_held_by_the_form_of_its_text() {
 
 /// A type a macro declares is derived where the adapter names the macro, its rules derive
 /// `Debug` for the type they declare, and an invocation names the type; a macro that derives
-/// none, or names it in no invocation, is a fault.
+/// none, names it in no invocation, or names a type the crate declares itself, is a fault.
 pub fn a_type_a_macro_declares_is_held_in_its_rules() {
     let dir = std::env::temp_dir().join(format!("ltr8-reader-macro-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("a directory");
@@ -748,7 +801,8 @@ pub fn a_type_a_macro_declares_is_held_in_its_rules() {
                   #[derive(Debug, Clone)]\n        pub enum $name { One }\n    };\n}\n\
                   macro_rules! plain {\n    ($name:ident) => {\n        \
                   pub enum $name { One }\n    };\n}\n\
-                  refusal! { MadeError }\nplain! { PlainError }\n";
+                  refusal! { MadeError }\nplain! { PlainError }\n\
+                  #[derive(Debug)]\npub struct OwnError;\nrefusal! { OwnError }\n";
     fs::write(dir.join("lib.rs"), source).expect("a source");
     let root = dir.to_string_lossy().to_string();
     let surface = super::surface::surface(&[root.as_str()]);
@@ -756,6 +810,9 @@ pub fn a_type_a_macro_declares_is_held_in_its_rules() {
     assert!(faults(&[("MadeError", "refusal")]).is_empty());
     assert!(!faults(&[("PlainError", "plain")]).is_empty());
     assert!(!faults(&[("OtherError", "refusal")]).is_empty());
+    // An invocation names it, and the crate declares it outside the macro.
+    let own = faults(&[("OwnError", "refusal")]);
+    assert!(own.iter().any(|f| f.contains("outside a macro")), "{own:?}");
     assert!(!surface.derived.contains("MadeError"));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -850,6 +907,17 @@ pub fn a_variant_that_stands_for_a_name_is_held_one_to_one() {
             |rows| stands(rows).kind = super::adapter::Kind::Constraint,
             "and states it of",
         ),
+        (
+            |rows| {
+                let syntax = rows
+                    .iter_mut()
+                    .find(|r| r.variant == "Syntax")
+                    .expect("Syntax");
+                syntax.names = &["NOT_DIGIT"];
+                syntax.stands = true;
+            },
+            "which the error's Debug spells",
+        ),
     ];
     for (change, words) in words {
         let faults = faults_of(change);
@@ -909,5 +977,152 @@ pub fn a_format_of_a_value_type_s_own_read_names_its_receiver() {
     assert!(
         unnamed.iter().any(|f| f.contains("parse")),
         "the receiver unsaid: {unnamed:?}"
+    );
+    let outside = faults_of(Some("std::string::String"));
+    assert!(
+        outside.iter().any(|f| f.contains("no type of the crate")),
+        "a receiver outside the crate: {outside:?}"
+    );
+    // A format of the crate's own type given another receiver: its type's members would be held
+    // by nothing.
+    let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+    let at = adapter
+        .formats
+        .iter()
+        .position(|f| f.name() == "octet")
+        .expect("the octet format");
+    let reads = made_up::octet_reads();
+    adapter.formats[at] = made_up::octet_format_received(
+        reads,
+        made_up::refusals(),
+        Some(std::any::type_name::<Octet>()),
+    );
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let lied = super::surface::surface_faults(&opened);
+    assert!(
+        lied.iter().any(|f| f.contains("is the crate's")),
+        "a receiver of a format of the crate's type: {lied:?}"
+    );
+}
+
+/// A write refused for a length counted in two units holds a count that breaks it, which the
+/// reader cannot compute: a count that breaks no such length, or none, is a fault, and one that
+/// breaks it is not. No case of the made-up hub writes, so the rule is asked directly.
+pub fn a_count_that_breaks_no_length_fails() {
+    use super::adapter::{Kind, Port, Said};
+    use super::judge::{CountRule, Expected, Index, refusal_differs};
+    let hub = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&hub, Unit::Utf16);
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let expected = Expected {
+        kind: Kind::Constraint,
+        name: "max_length".into(),
+        index: Index::Free,
+        count: CountRule::Breaks("max_length".into(), 10),
+        bounds: None,
+        bound_required: false,
+    };
+    let differs = |count: Option<u64>| {
+        let port = Port {
+            said: Said::new(Kind::Constraint, "max_length").count(count),
+            type_name: "",
+            variant: String::new(),
+            display: String::new(),
+            debug: String::new(),
+            pretty: String::new(),
+            fields: Vec::new(),
+            sourceless: true,
+        };
+        refusal_differs(&opened, &port, &expected, &|at| Ok(at))
+    };
+    assert_eq!(differs(Some(11)), None);
+    for count in [Some(10), Some(0), None] {
+        assert!(
+            differs(count).is_some_and(|d| d.contains("breaks no max_length")),
+            "{count:?}: {:?}",
+            differs(count)
+        );
+    }
+}
+
+/// A read whose value function is handed a part of the text, or none, states
+/// `Handed::PartOrNone`: a part inside the slice given, the whole, or none passes, and a text of
+/// another place fails, as does a part where the adapter states the whole.
+pub fn a_value_function_handed_a_part_of_the_text_or_none_is_held() {
+    use super::adapter::{Handed, handing, told};
+    use super::judge::handed_faults;
+    let hub = MadeUpHub::new(None);
+    let adapter = made_up::adapter(&hub, Unit::Utf16);
+    let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+    let given = b"name.example:80".to_vec();
+    let other = given.clone();
+    let faults = |handed: Handed, text: Option<&[u8]>| {
+        let call = match text {
+            Some(text) => handing(serde_json::json!(1), text),
+            None => serde_json::json!(1),
+        };
+        let mut calls = told(vec![call], &given);
+        handed_faults(&opened, Some(handed), &mut calls)
+    };
+    assert!(faults(Handed::PartOrNone, Some(&given[..12])).is_empty());
+    assert!(faults(Handed::PartOrNone, Some(&given)).is_empty());
+    assert!(faults(Handed::PartOrNone, None).is_empty());
+    assert!(!faults(Handed::PartOrNone, Some(&other[..12])).is_empty());
+    assert!(!faults(Handed::Text, Some(&given[..12])).is_empty());
+    assert!(!faults(Handed::Text, None).is_empty());
+}
+
+/// Each hold a port may have nothing to hold by is proved on the made-up library: its plant fails
+/// with the hold on and passes with it off.
+pub fn the_holds_proved_on_the_made_up_library_are_proved() {
+    for (hold, by, proof) in super::mutants::MADE_UP_PROOFS {
+        assert!(proof(), "{hold}: {by} proves nothing");
+    }
+}
+
+/// Where a format's `accepted` is a form, each read is held to the value the form gives
+/// (`form_value`), and a read that answers the form (`answers_form`) to the form itself; an entry
+/// of another type's member (`member_of`) is held as that type's.
+pub fn a_read_of_a_form_and_a_read_of_its_value_are_held_apart() {
+    use super::adapter::ReadEntry;
+    use super::made_up_lib::{Octet, OctetReader};
+    let hub = MadeUpHub::new(None);
+    // The octet's "form" is its integer, and its value that integer in an object.
+    let valued: fn(&Octet) -> serde_json::Value = |v| serde_json::json!({ "of": v.value() });
+    let failed = |form_value: bool, form: bool| {
+        let mut adapter = made_up::adapter(&hub, Unit::Utf16);
+        let at = adapter
+            .formats
+            .iter()
+            .position(|f| f.name() == "octet")
+            .expect("the octet format");
+        let parse = crate::asks!(read_str, made_up::octet_fields => |f, t| Octet::parse(t))
+            .member_of(std::any::type_name::<Octet>());
+        let reads: Vec<ReadEntry<OctetReader, Octet>> = vec![
+            crate::asks!(read_str, valued => |f, t| f.read(t)),
+            if form { parse.answers_form() } else { parse },
+        ];
+        adapter.formats[at] = made_up::octet_format_formed(
+            reads,
+            form_value.then_some(|f| serde_json::json!({ "of": f })),
+        );
+        let opened = open_hub_at(&adapter, &hub.root(), Plant::default(), None);
+        let line = run::run(&opened, true);
+        let failed: Vec<String> = line.failed.values().flatten().cloned().collect();
+        (failed, adapter.formats[at].members_of_others())
+    };
+    let (held, others) = failed(true, true);
+    assert!(held.is_empty(), "{held:?}");
+    let octet = std::any::type_name::<Octet>();
+    assert_eq!(others, [(octet, "parse"), (octet, "parse(&str)")]);
+    let (unvalued, _) = failed(false, true);
+    assert!(
+        unvalued.iter().any(|f| f.contains("read(str) answered")),
+        "a read of the value held to the form: {unvalued:?}"
+    );
+    let (unformed, _) = failed(true, false);
+    assert!(
+        unformed.iter().any(|f| f.contains("parse(str) answered")),
+        "a read of the form held to the value: {unformed:?}"
     );
 }

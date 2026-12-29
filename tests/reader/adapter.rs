@@ -379,6 +379,11 @@ pub struct ReadEntry<F, V> {
     pub standard_only: bool,
     /// What a read by a value function hands the function, which the adapter states of each.
     pub handed: Option<Handed>,
+    /// Whether it answers the form `accepted` states, where the format's `accepted` is a form;
+    /// every other read answers the value of it.
+    pub form: bool,
+    /// The full name of the type whose member it is, where not the format's.
+    pub member_of: Option<&'static str>,
     pub call: ReadCall<F, V>,
 }
 
@@ -392,13 +397,18 @@ pub enum Handed {
     /// same place and length, and no copy. A Rust read is given a slice, so the range asked is
     /// the slice, and is held with it.
     Text,
+    /// Of each call, a part of the text the read was given, inside the slice, or none: as a host
+    /// name is handed its own part, and an address none. Which calls hand none is not held.
+    PartOrNone,
 }
 
 /// The key of a value function's call that holds what it was handed of the text.
 pub const HANDED_TEXT: &str = "handed the text";
 
-/// What the reader says of a text a value function was handed: the text given, or another.
+/// What the reader says of a text a value function was handed: the text given, a part of it,
+/// or another.
 pub const THE_TEXT_GIVEN: &str = "the text given";
+pub const A_PART_GIVEN: &str = "a part of the text given";
 
 /// The parts a value function was handed with the text it was handed, as an adapter of a read
 /// that states `Handed::Text` gives them to the reader's function.
@@ -414,19 +424,20 @@ pub fn handing(parts: Json, text: &[u8]) -> Json {
 
 /// Each call of a value function with what it was handed of the text told against the text the
 /// read was given: the text given, or another.
-fn told(calls: Vec<Json>, given: &[u8]) -> Vec<Json> {
+pub fn told(calls: Vec<Json>, given: &[u8]) -> Vec<Json> {
     calls
         .into_iter()
         .map(|mut call| {
             if let Some(handed) = call.get_mut(HANDED_TEXT) {
-                let at = [given.as_ptr() as usize as u64, given.len() as u64];
-                let same = handed.as_array().is_some_and(|h| {
-                    h.len() == 2 && h[0].as_u64() == Some(at[0]) && h[1].as_u64() == Some(at[1])
-                });
-                *handed = Json::from(if same {
-                    THE_TEXT_GIVEN
-                } else {
-                    "another text than the one given"
+                let (start, len) = (given.as_ptr() as usize as u64, given.len() as u64);
+                let place = handed
+                    .as_array()
+                    .filter(|h| h.len() == 2)
+                    .and_then(|h| Some((h[0].as_u64()?, h[1].as_u64()?)));
+                *handed = Json::from(match place {
+                    Some(p) if p == (start, len) => THE_TEXT_GIVEN,
+                    Some((at, n)) if at >= start && at + n <= start + len => A_PART_GIVEN,
+                    _ => "another text than the one given",
                 });
             }
             call
@@ -450,6 +461,8 @@ impl<F: 'static, V: 'static> ReadEntry<F, V> {
             gives,
             standard_only: false,
             handed: None,
+            form: false,
+            member_of: None,
             call,
         }
     }
@@ -747,6 +760,21 @@ impl<F: 'static, V: 'static> ReadEntry<F, V> {
     /// option alone.
     pub fn standard_only(mut self) -> Self {
         self.standard_only = true;
+        self
+    }
+
+    /// It answers the form `accepted` states, where the format's `accepted` is a form, as a
+    /// grammar's read of the form does; it gives no value to write.
+    pub fn answers_form(mut self) -> Self {
+        self.form = true;
+        self.gives_value = false;
+        self
+    }
+
+    /// It is a member of another type than the format's, by the type's full name: the surface
+    /// holds it there.
+    pub fn member_of(mut self, type_name: &'static str) -> Self {
+        self.member_of = Some(type_name);
         self
     }
 

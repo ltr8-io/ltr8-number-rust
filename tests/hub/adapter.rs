@@ -3,6 +3,7 @@
 //! refusals, and the figures of a run of the hub's suite. This is the one file of the suite's
 //! reader that names the library.
 
+use std::any::type_name;
 use std::str::FromStr;
 
 use ltr8_number::bigdecimal::BigDecimal;
@@ -745,7 +746,7 @@ fn number() -> Box<dyn Asks> {
 
 /// The members of a grammar that no format of it asks, with why.
 fn grammar_members() -> Vec<(&'static str, &'static str)> {
-    let mut members = made_members(&[
+    made_members(&[
         "builder",
         "JSON",
         "allow_plus_sign",
@@ -760,16 +761,7 @@ fn grammar_members() -> Vec<(&'static str, &'static str)> {
         "max_fraction_digits",
         "min_length",
         "max_length",
-    ]);
-    members.push((
-        "parse_rational",
-        "the form of a rational, which the rational format asks through its grammar",
-    ));
-    members.push((
-        "parse_complex",
-        "the form of a complex number, which the complex format asks through its grammar",
-    ));
-    members
+    ])
 }
 
 fn rebuilt_grammar(g: &NumberGrammar) -> NumberGrammar {
@@ -843,28 +835,37 @@ fn terms_fields(numerator: &BigInt, denominator: &BigInt) -> Json {
     json!({ "numerator": numerator.to_string(), "denominator": denominator.to_string() })
 }
 
-/// The rational a read gave, with the form its grammar reads of the same text, and the terms
-/// held to that form's: where they part, the form says so, and no case states it.
-fn with_rational_form<T: AsRef<[u8]> + ?Sized>(
-    f: &RationalFormat,
-    text: &T,
-    value: Rational,
-) -> RationalRead {
-    let form = f.grammar().parse_rational(text).ok().map(|form| {
-        let mut fields = rational_form(&form);
-        let digits = |d: &str| BigInt::from_str(&d.replace('_', "")).expect("digits");
-        let numerator = digits(form.numerator());
-        let numerator = if form.sign() == Some(Sign::Minus) {
-            -numerator
-        } else {
-            numerator
-        };
-        if (&numerator, &digits(form.denominator())) != (value.numerator(), value.denominator()) {
-            fields["terms read"] = terms_fields(value.numerator(), value.denominator());
-        }
-        fields
-    });
-    RationalRead { form, value }
+/// The value the hub's README gives a rational's form: the terms as written, the sign on the
+/// numerator, with no separator and no leading zero.
+fn rational_value_of_form(form: &Json) -> Json {
+    let term = |name: &str| {
+        let digits = form
+            .get(name)
+            .and_then(Json::as_str)
+            .unwrap_or("0")
+            .replace('_', "");
+        BigInt::from_str(&digits).expect("a term of a form is decimal digits")
+    };
+    let numerator = term("numerator");
+    let numerator = if form.get("sign").and_then(Json::as_str) == Some("-") {
+        -numerator
+    } else {
+        numerator
+    };
+    terms_fields(&numerator, &term("denominator"))
+}
+
+/// The value beside a form, which the reader neither writes nor compares.
+fn no_rational() -> Rational {
+    Rational::new(BigInt::from(0), BigInt::from(1)).expect("0 over 1")
+}
+
+/// The value beside a form, which the reader neither writes nor compares.
+fn no_complex() -> Complex {
+    Complex {
+        real: BigDecimal::from(0),
+        imaginary: BigDecimal::from(0),
+    }
 }
 
 fn rational_fields(v: &RationalRead) -> Json {
@@ -889,19 +890,22 @@ fn rational() -> Box<dyn Asks> {
     let mut l = listing(&[], NO_SPECIAL, &["min_length", "max_length"]);
     l.writes = false;
     let mut f = Format::new("rational", l, make_rational, rational_of, rational_fields);
+    f.form_value = Some(rational_value_of_form);
     f.options_refusal = "BuildError";
     f.standard = Some(("STANDARD", RationalFormat::STANDARD));
     f.rebuilt = Some(|f| RationalFormat::new(rebuilt_grammar(&f.grammar())));
     f.reads = vec![
-        asks!(read_str, rational_fields => |f, t| f.read(t).map(|v| with_rational_form(f, t, v))),
+        asks!(read_str, rational_fields =>
+            |f, t| f.read(t).map(|value| RationalRead { form: None, value })
+        ),
         asks!(read_octets, rational_fields =>
-            |f, t| f.read(t).map(|v| with_rational_form(f, t, v))
+            |f, t| f.read(t).map(|value| RationalRead { form: None, value })
         ),
         asks!(quiet_str, rational_fields =>
-            |f, t| f.try_read(t).map(|v| with_rational_form(f, t, v))
+            |f, t| f.try_read(t).map(|value| RationalRead { form: None, value })
         ),
         asks!(quiet_octets, rational_fields =>
-            |f, t| f.try_read(t).map(|v| with_rational_form(f, t, v))
+            |f, t| f.try_read(t).map(|value| RationalRead { form: None, value })
         ),
         asks!(check_str => |f, t| f.is_valid(t)),
         asks!(check_octets => |f, t| f.is_valid(t)),
@@ -921,6 +925,19 @@ fn rational() -> Box<dyn Asks> {
         asks!(quiet_by_value_octets(Handed::ValueAlone) =>
             |f, t, k| f.try_read_value(t, |n, d| k(terms_fields(&n, &d)))
         ),
+        // The form is the grammar's: it answers the case's `accepted` itself, and no value.
+        asks!(read_str, rational_fields =>
+            |f, t| NumberGrammar::parse_rational(&RationalFormat::grammar(f), t)
+                .map(|form| RationalRead { form: Some(rational_form(&form)), value: no_rational() })
+        )
+        .answers_form()
+        .member_of(type_name::<NumberGrammar>()),
+        asks!(read_octets, rational_fields =>
+            |f, t| NumberGrammar::parse_rational(&RationalFormat::grammar(f), t)
+                .map(|form| RationalRead { form: Some(rational_form(&form)), value: no_rational() })
+        )
+        .answers_form()
+        .member_of(type_name::<NumberGrammar>()),
     ];
     let write: WriteEntry<RationalFormat, RationalRead> =
         asks!(write | f, v, s | f.write(s, &v.value));
@@ -965,18 +982,43 @@ fn parts_fields(real: &BigDecimal, imaginary: &BigDecimal) -> Json {
     json!({ "real": decimal_fields(real), "imaginary": decimal_fields(imaginary) })
 }
 
-/// The complex number a read gave, with the form its grammar reads of the same text.
-fn with_complex_form<T: AsRef<[u8]> + ?Sized>(
-    f: &ComplexFormat,
-    text: &T,
-    value: Complex,
-) -> ComplexRead {
-    let form = f
-        .grammar()
-        .parse_complex(text)
-        .ok()
-        .map(|form| complex_form(&form));
-    ComplexRead { form, value }
+/// The value the hub's README gives one part of a complex number's form: the magnitude as
+/// `decimal` reads it, its digits as written and its sign applied. A zero keeps no power of ten
+/// above 0 and none below decimal128's clamp, and has no sign; a part not written is 0 and 0.
+fn part_value_of_form(form: &Json, part: &str, sign: &str) -> Json {
+    let Some(magnitude) = form.get(part).and_then(Json::as_str) else {
+        return json!({ "unscaled": "0", "exponent": "0" });
+    };
+    let magnitude = magnitude.replace('_', "");
+    let (number, power) = match magnitude.find(['e', 'E']) {
+        Some(at) => (&magnitude[..at], &magnitude[at + 1..]),
+        None => (magnitude.as_str(), "0"),
+    };
+    let (integer, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let digits = format!("{integer}{fraction}");
+    let unscaled = BigInt::from_str(if digits.is_empty() { "0" } else { &digits })
+        .expect("a magnitude of a form is decimal digits");
+    let power = BigInt::from_str(power.strip_prefix('+').unwrap_or(power))
+        .expect("an exponent of a form is decimal digits");
+    let exponent = power - BigInt::from(fraction.len());
+    if unscaled.bits() == 0 {
+        let exponent = exponent.clamp(BigInt::from(-6_176), BigInt::from(0));
+        return json!({ "unscaled": "0", "exponent": exponent.to_string() });
+    }
+    let unscaled = if form.get(sign).and_then(Json::as_str) == Some("-") {
+        -unscaled
+    } else {
+        unscaled
+    };
+    json!({ "unscaled": unscaled.to_string(), "exponent": exponent.to_string() })
+}
+
+/// The value the hub's README gives a complex number's form: each part as `decimal` reads it.
+fn complex_value_of_form(form: &Json) -> Json {
+    json!({
+        "real": part_value_of_form(form, "real", "real_sign"),
+        "imaginary": part_value_of_form(form, "imaginary", "imaginary_sign"),
+    })
 }
 
 fn complex_fields(v: &ComplexRead) -> Json {
@@ -1011,17 +1053,22 @@ fn complex_of(v: &Json) -> Result<ComplexRead, &'static str> {
 fn complex() -> Box<dyn Asks> {
     let l = listing(&[], NO_SPECIAL, &["min_length", "max_length"]);
     let mut f = Format::new("complex", l, make_complex, complex_of, complex_fields);
+    f.form_value = Some(complex_value_of_form);
     f.options_refusal = "BuildError";
     f.standard = Some(("STANDARD", ComplexFormat::STANDARD));
     f.rebuilt = Some(|f| ComplexFormat::new(rebuilt_grammar(&f.grammar())));
     f.reads = vec![
-        asks!(read_str, complex_fields => |f, t| f.read(t).map(|v| with_complex_form(f, t, v))),
-        asks!(read_octets, complex_fields => |f, t| f.read(t).map(|v| with_complex_form(f, t, v))),
+        asks!(read_str, complex_fields =>
+            |f, t| f.read(t).map(|value| ComplexRead { form: None, value })
+        ),
+        asks!(read_octets, complex_fields =>
+            |f, t| f.read(t).map(|value| ComplexRead { form: None, value })
+        ),
         asks!(quiet_str, complex_fields =>
-            |f, t| f.try_read(t).map(|v| with_complex_form(f, t, v))
+            |f, t| f.try_read(t).map(|value| ComplexRead { form: None, value })
         ),
         asks!(quiet_octets, complex_fields =>
-            |f, t| f.try_read(t).map(|v| with_complex_form(f, t, v))
+            |f, t| f.try_read(t).map(|value| ComplexRead { form: None, value })
         ),
         asks!(check_str => |f, t| f.is_valid(t)),
         asks!(check_octets => |f, t| f.is_valid(t)),
@@ -1041,6 +1088,19 @@ fn complex() -> Box<dyn Asks> {
         asks!(quiet_by_value_octets(Handed::ValueAlone) =>
             |f, t, k| f.try_read_value(t, |r, i| k(parts_fields(&r, &i)))
         ),
+        // The form is the grammar's: it answers the case's `accepted` itself, and no value.
+        asks!(read_str, complex_fields =>
+            |f, t| NumberGrammar::parse_complex(&ComplexFormat::grammar(f), t)
+                .map(|form| ComplexRead { form: Some(complex_form(&form)), value: no_complex() })
+        )
+        .answers_form()
+        .member_of(type_name::<NumberGrammar>()),
+        asks!(read_octets, complex_fields =>
+            |f, t| NumberGrammar::parse_complex(&ComplexFormat::grammar(f), t)
+                .map(|form| ComplexRead { form: Some(complex_form(&form)), value: no_complex() })
+        )
+        .answers_form()
+        .member_of(type_name::<NumberGrammar>()),
     ];
     let write: WriteEntry<ComplexFormat, ComplexRead> =
         asks!(write | f, v, s | f.write(s, &v.value));
