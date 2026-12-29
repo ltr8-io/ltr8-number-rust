@@ -336,6 +336,28 @@ fn a_float_is_written_to_its_width() {
         }
     ));
     assert!(float(&single, 1e300).is_err() && float(&single, 5e-324).is_err());
+    // A NaN and the infinities are held by both widths.
+    let special = FloatFormat::builder()
+        .width(Width::Binary32)
+        .grammar(
+            NumberGrammar::builder()
+                .allow_special_values(true)
+                .build()
+                .expect("a grammar"),
+        )
+        .build()
+        .expect("a format");
+    assert_eq!(float(&special, f64::NAN), ok(".nan"));
+    assert_eq!(float(&special, f64::NEG_INFINITY), ok("-.inf"));
+    assert_eq!(
+        FloatFormat::builder()
+            .grammar(special.grammar())
+            .build()
+            .expect("a format")
+            .read_f32(".nan")
+            .map(f32::is_nan),
+        Ok(true)
+    );
     // A format of binary64 writes the f64 an f32 widens to.
     assert_eq!(
         float32(&FloatFormat::STANDARD, 0.1),
