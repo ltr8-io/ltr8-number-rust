@@ -42,9 +42,10 @@ These break a 1.0 caller; the README's From 1.0 says what each becomes.
   `Limit::Range` of a `u64` has the bound 0, or -1, the raw bits of `u64::MAX`.
 - A float format rounds its bounds once to its width, where it is made, and judges the float read
   by them; the step judges the text's exact value. A bound that rounds to an infinity makes no
-  format, nor do bounds with no float between them. A finite text that rounds to an infinity is
-  refused as `RefuseOverflow` where the grammar reads no special value as well as under
-  `refuse_overflow`, and always by `read_hex_float`. `read_f32` of a format of binary64 refuses a
+  format, nor do bounds with no float between them; a step is judged by the floats of its
+  multiples, so bounds that hold no exact multiple of it may make a format. A finite text that
+  rounds to an infinity is refused as `RefuseOverflow`, before the bounds, where the grammar reads
+  no special value as well as under `refuse_overflow`, and always by `read_hex_float`. `read_f32` of a format of binary64 refuses a
   value no `f32` holds as `Limit::Width`, and `write` of a format of binary32 an `f64` no `f32`
   holds as `NumberParserError::Unwritable`.
 - `NumberParserError::Constraint` is split. A length is `Length { constraint, count, bound }`, with

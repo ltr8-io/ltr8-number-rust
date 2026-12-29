@@ -269,10 +269,9 @@ pub(crate) fn decimal(
     let adjusted = exponent + count - 1;
     if plain || (exponent <= 0 && adjusted >= -6) {
         if exponent >= 0 {
+            // A zero's exponent is 0 here: a format writes none of a zero above it.
             out.bytes(digits);
-            if digits != b"0" {
-                out.zeros(exponent as u64);
-            }
+            out.zeros(exponent as u64);
         } else if count > -exponent {
             let point = (count + exponent) as usize;
             out.bytes(&digits[..point]);
