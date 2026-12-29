@@ -17,16 +17,16 @@ pub struct With<'t> {
 }
 
 pub trait Read: Sized {
+    /// Reads a form to this type, as a typed read of the grammar that made it does, with no bound.
     fn read(form: &NumberForm<'_>, with: With<'_>) -> Result<Self, NumberParserError>;
 }
 
-/// A type that a number is read to: `i64`, `f64`, `f32`, `BigInt` and `BigDecimal`.
+/// A type that a number's form is read to: `i64`, `u64`, `f64`, `f32`, `BigInt` and `BigDecimal`.
 ///
-/// [`NumberParser::parse`](crate::NumberParser::parse) reads a text to one, and
-/// [`NumberForm::to`] a form. It cannot be implemented elsewhere.
+/// [`NumberForm::to`] reads a form to one. It cannot be implemented elsewhere.
 #[diagnostic::on_unimplemented(
     message = "a number is not read to `{Self}`",
-    note = "it is read to `i64`, `f64`, `f32`, `BigInt` and `BigDecimal`",
+    note = "it is read to `i64`, `u64`, `f64`, `f32`, `BigInt` and `BigDecimal`",
     note = "the last two are those of `ltr8_number::bigdecimal`"
 )]
 pub trait FromNumber: Read {}
@@ -45,6 +45,20 @@ impl Read for i64 {
                 .to_i64()
                 .ok_or_else(|| NumberParserError::range(form.is_negative())),
             NumberForm::Float(form) if with.integral_decimals => form.to_i64(),
+            NumberForm::Float(form) => Err(form.no_integer()),
+            NumberForm::SpecialValue(_) => Err(SPECIAL_VALUE),
+        }
+    }
+}
+
+impl FromNumber for u64 {}
+
+impl Read for u64 {
+    fn read(form: &NumberForm<'_>, with: With<'_>) -> Result<Self, NumberParserError> {
+        match form {
+            NumberForm::Integer(form) => form.to_u64(),
+            NumberForm::BasedInteger(form) => form.to_u64(),
+            NumberForm::Float(form) if with.integral_decimals => form.to_u64(),
             NumberForm::Float(form) => Err(form.no_integer()),
             NumberForm::SpecialValue(_) => Err(SPECIAL_VALUE),
         }

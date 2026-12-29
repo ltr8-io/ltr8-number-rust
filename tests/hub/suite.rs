@@ -30,6 +30,7 @@ pub enum Asked {
     Options,
 }
 
+#[derive(Debug)]
 pub enum Answer {
     Accepted(Value),
     Written(String),

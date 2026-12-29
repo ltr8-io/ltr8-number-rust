@@ -8,10 +8,133 @@ use std::str::FromStr;
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::BigInt;
 use ltr8_number::{
-    Constraint, FromNumber, NumberForm, NumberGrammar, NumberParser, NumberParserError, Reason,
-    float_text,
+    BuildError, Constraint, DecimalFormat, FloatFormat, FromNumber, IntegerFormat, NumberForm,
+    NumberGrammar, NumberParserError, Reason, Width, float_text,
 };
 use random::Random;
+
+/// The options of a format of each type: a grammar, the switches of the types, and the bounds.
+#[derive(Clone, Debug, Default)]
+struct Options {
+    grammar: Option<NumberGrammar>,
+    integral_decimals: bool,
+    refuse_overflow: bool,
+    min: Option<BigDecimal>,
+    exclusive_min: Option<BigDecimal>,
+    max: Option<BigDecimal>,
+    exclusive_max: Option<BigDecimal>,
+    multiple_of: Option<BigDecimal>,
+}
+
+macro_rules! bounded {
+    ($builder:expr, $options:expr) => {{
+        let options = $options;
+        let mut builder = $builder.grammar(options.grammar.unwrap_or(NumberGrammar::JSON));
+        if let Some(bound) = &options.min {
+            builder = builder.min(bound.clone());
+        }
+        if let Some(bound) = &options.exclusive_min {
+            builder = builder.exclusive_min(bound.clone());
+        }
+        if let Some(bound) = &options.max {
+            builder = builder.max(bound.clone());
+        }
+        if let Some(bound) = &options.exclusive_max {
+            builder = builder.exclusive_max(bound.clone());
+        }
+        if let Some(step) = &options.multiple_of {
+            builder = builder.multiple_of(step.clone());
+        }
+        builder
+    }};
+}
+
+/// A format of each type made of the same options.
+struct Formats {
+    integer: IntegerFormat,
+    decimal: DecimalFormat,
+    binary64: FloatFormat,
+    binary32: FloatFormat,
+}
+
+impl Options {
+    fn of(grammar: NumberGrammar) -> Self {
+        Self {
+            grammar: Some(grammar),
+            ..Self::default()
+        }
+    }
+
+    fn bound(text: &str) -> Option<BigDecimal> {
+        Some(BigDecimal::from_str(text).expect("a decimal"))
+    }
+
+    fn build(&self) -> Result<Formats, BuildError> {
+        let integer = bounded!(IntegerFormat::builder(), self);
+        let float = bounded!(FloatFormat::builder(), self).refuse_overflow(self.refuse_overflow);
+        Ok(Formats {
+            integer: integer
+                .allow_integral_decimals(self.integral_decimals)
+                .build()?,
+            decimal: bounded!(DecimalFormat::builder(), self).build()?,
+            binary64: float.clone().build()?,
+            binary32: float.width(Width::Binary32).build()?,
+        })
+    }
+}
+
+/// A type that a format reads to.
+trait Typed: Sized {
+    fn read(formats: &Formats, text: &str) -> Result<Self, NumberParserError>;
+}
+
+impl Typed for i64 {
+    fn read(formats: &Formats, text: &str) -> Result<Self, NumberParserError> {
+        formats.integer.read_i64(text)
+    }
+}
+
+impl Typed for BigInt {
+    fn read(formats: &Formats, text: &str) -> Result<Self, NumberParserError> {
+        formats.integer.read(text)
+    }
+}
+
+impl Typed for BigDecimal {
+    fn read(formats: &Formats, text: &str) -> Result<Self, NumberParserError> {
+        formats.decimal.read(text)
+    }
+}
+
+impl Typed for f64 {
+    fn read(formats: &Formats, text: &str) -> Result<Self, NumberParserError> {
+        formats.binary64.read(text)
+    }
+}
+
+impl Typed for f32 {
+    fn read(formats: &Formats, text: &str) -> Result<Self, NumberParserError> {
+        formats.binary32.read_f32(text)
+    }
+}
+
+impl Formats {
+    fn new(grammar: NumberGrammar) -> Self {
+        Options::of(grammar).build().expect("formats")
+    }
+
+    fn parse<T: Typed>(&self, text: &str) -> Result<T, NumberParserError> {
+        T::read(self, text)
+    }
+
+    fn parse_hex_float(&self, text: &str) -> Result<f64, NumberParserError> {
+        self.binary64.read_hex_float(text)
+    }
+
+    fn parse_hex_float32(&self, text: &str) -> Result<f32, NumberParserError> {
+        self.binary32.read_hex_float32(text)
+    }
+}
 
 fn wide() -> NumberGrammar {
     NumberGrammar::builder()
@@ -62,7 +185,7 @@ fn times_power_of_two(mut value: f64, power: i64) -> f64 {
 #[test]
 fn a_hexadecimal_float_is_the_nearest_value() {
     let mut random = Random(3);
-    let parser = NumberParser::new(wide());
+    let parser = Formats::new(wide());
     for _ in 0..30_000 {
         let length = 1 + random.below(20);
         // Digits that end in a run of zeros are those that fall halfway.
@@ -93,17 +216,21 @@ fn a_hexadecimal_float_is_the_nearest_value() {
 
         let (kept, unit) = nearest(&exact, power, 24, -149);
         let expected = -times_power_of_two(kept as f64, unit) as f32;
-        let read = parser
-            .parse_hex_float32(&text)
-            .expect("a hexadecimal float");
-        assert_eq!(read.to_bits(), expected.to_bits(), "{text}");
+        let read = parser.parse_hex_float32(&text);
+        if expected.is_infinite() {
+            // A hexadecimal float is refused where it rounds to an infinity.
+            assert_eq!(said(read), broken(Constraint::RefuseOverflow), "{text}");
+        } else {
+            let read = read.expect("a hexadecimal float");
+            assert_eq!(read.to_bits(), expected.to_bits(), "{text}");
+        }
     }
 }
 
 #[test]
 fn a_based_integer_is_its_value_in_every_type() {
     let mut random = Random(4);
-    let parser = NumberParser::new(wide());
+    let parser = Formats::new(wide());
     for _ in 0..20_000 {
         let (prefix, radix) = random.one_of(&[("0x", 16), ("0o", 8), ("0b", 2)]);
         let length = 1 + random.below(90);
@@ -143,8 +270,8 @@ type Said<T> = Result<T, (Option<Reason>, Option<Constraint>, usize)>;
 fn said<T>(read: Result<T, NumberParserError>) -> Said<T> {
     read.map_err(|refusal| match refusal {
         NumberParserError::Syntax { reason, index, .. } => (Some(reason), None, index),
-        NumberParserError::Constraint { constraint, .. } => (None, Some(constraint), 0),
         NumberParserError::Limit { index, .. } => (None, None, index.unwrap_or(0)),
+        refusal if refusal.constraint().is_some() => (None, refusal.constraint(), 0),
         other => panic!("{other:?}"),
     })
 }
@@ -186,33 +313,36 @@ fn small_decimal(random: &mut Random) -> (String, i128) {
 
 #[test]
 fn a_bound_and_a_step_judge_the_exact_value() {
-    fn read<T: FromNumber>(parser: &NumberParser, text: &str) -> Said<()> {
+    fn read<T: Typed>(parser: &Formats, text: &str) -> Said<()> {
         said(parser.parse::<T>(text).map(|_| ()))
     }
     let mut random = Random(5);
     let mut built = 0;
     let mut accepted = 0;
     for _ in 0..60_000 {
-        let mut builder = NumberParser::builder(wide()).allow_integral_decimals(true);
+        let mut builder = Options {
+            integral_decimals: true,
+            ..Options::of(wide())
+        };
         let (low_text, low) = small_decimal(&mut random);
         let (high_text, high) = small_decimal(&mut random);
         let (step_text, step) = small_decimal(&mut random);
-        let bound = |text: &str| BigDecimal::from_str(text).expect("a decimal");
+        let bound = Options::bound;
         let (has_low, open_low) = (random.below(3) > 0, random.below(2) == 0);
         let (has_high, open_high) = (random.below(3) > 0, random.below(2) == 0);
         let has_step = random.below(2) == 0;
         if has_low && open_low {
-            builder = builder.exclusive_min(bound(&low_text));
+            builder.exclusive_min = bound(&low_text);
         } else if has_low {
-            builder = builder.min(bound(&low_text));
+            builder.min = bound(&low_text);
         }
         if has_high && open_high {
-            builder = builder.exclusive_max(bound(&high_text));
+            builder.exclusive_max = bound(&high_text);
         } else if has_high {
-            builder = builder.max(bound(&high_text));
+            builder.max = bound(&high_text);
         }
         if has_step {
-            builder = builder.multiple_of(bound(&step_text));
+            builder.multiple_of = bound(&step_text);
         }
         let above = |value: i128| !has_low || if open_low { value > low } else { value >= low };
         let below = |value: i128| {
@@ -262,7 +392,10 @@ fn a_bound_and_a_step_judge_the_exact_value() {
                 expected,
                 "{text} {options}"
             );
+            // These decimals are of three digits, which a double and a single tell apart, so that
+            // a bound rounded to the width judges them as the exact one does.
             assert_eq!(read::<f64>(&parser, &text), expected, "{text} {options}");
+            assert_eq!(read::<f32>(&parser, &text), expected, "{text} {options}");
             accepted += usize::from(expected.is_ok());
 
             let one = 10i128.pow(UNIT);
@@ -281,17 +414,20 @@ fn a_bound_and_a_step_judge_the_exact_value() {
             }
         }
     }
-    println!("{built} parsers, {accepted} texts accepted");
+    println!("{built} options made formats, {accepted} texts accepted");
     assert!(built > 10_000 && accepted > 10_000);
 }
 
 #[test]
 fn a_based_integer_is_judged_as_the_integer_it_is() {
     let parser = |least: i32, most: i32, step: i32| {
-        let builder = NumberParser::builder(wide()).min(least).max(most);
-        builder.multiple_of(step).build().expect("a parser")
+        let builder = IntegerFormat::builder()
+            .grammar(wide())
+            .min(least)
+            .max(most);
+        builder.multiple_of(step).build().expect("a format")
     };
-    let read = |parser: &NumberParser, text: &str| said(parser.parse::<i64>(text));
+    let read = |parser: &IntegerFormat, text: &str| said(parser.read_i64(text));
     assert_eq!(read(&parser(-20, -10, 5), "-0xF"), Ok(-15));
     assert_eq!(read(&parser(-20, -10, 5), "0xF"), broken(Constraint::Max));
     assert_eq!(read(&parser(10, 20, 5), "-0b1111"), broken(Constraint::Min));
@@ -310,7 +446,7 @@ fn a_decimal_is_held_to_decimal128s_exponent() {
     let (mut read, mut refused) = (0, 0);
     let grammar = NumberGrammar::builder().allow_leading_point(true);
     let grammar = grammar.build().expect("a grammar");
-    let parser = NumberParser::new(grammar);
+    let parser = Formats::new(grammar);
     for _ in 0..40_000 {
         let length = 1 + random.below(6);
         let written = digits(&mut random, 10, length);
@@ -399,96 +535,142 @@ fn a_hexadecimal_float_is_judged_by_its_exact_value() {
         let near = BigDecimal::new(at, (-exponent).max(0) + 1);
         let far = BigDecimal::from_str(&small_decimal(&mut random).0).expect("a decimal");
         let bound = if random.below(2) == 0 { near } else { far };
-        let against = units(&bound);
 
-        let builder = NumberParser::builder(wide());
+        // A bound is rounded once to the width, and the float read is judged by it. These values
+        // are of 16 bits at most, which both widths hold exactly.
+        let float = {
+            let magnitude = i64::from_str_radix(&significand, 16).expect("digits") as f64;
+            let float = times_power_of_two(magnitude, exponent);
+            if minus.is_empty() { float } else { -float }
+        };
+        let rounded = |bound: &BigDecimal| {
+            let text = bound.to_string();
+            (
+                f64::from_str(&text).expect("a float"),
+                f64::from(f32::from_str(&text).expect("a float")),
+            )
+        };
+        let (bound64, bound32) = rounded(&bound);
+        let mut builder = Options::of(wide());
         let kind = random.below(5);
-        let (builder, expected) = match kind {
-            0 => (builder.min(bound), (value >= against, Constraint::Min)),
-            1 => (
-                builder.exclusive_min(bound),
-                (value > against, Constraint::ExclusiveMin),
-            ),
-            2 => (builder.max(bound), (value <= against, Constraint::Max)),
-            3 => (
-                builder.exclusive_max(bound),
-                (value < against, Constraint::ExclusiveMax),
-            ),
+        let judge = |held: fn(f64, f64) -> bool, constraint| {
+            (held(float, bound64), held(float, bound32), constraint)
+        };
+        let expected = match kind {
+            0 => {
+                builder.min = Some(bound);
+                judge(|a, b| a >= b, Constraint::Min)
+            }
+            1 => {
+                builder.exclusive_min = Some(bound);
+                judge(|a, b| a > b, Constraint::ExclusiveMin)
+            }
+            2 => {
+                builder.max = Some(bound);
+                judge(|a, b| a <= b, Constraint::Max)
+            }
+            3 => {
+                builder.exclusive_max = Some(bound);
+                judge(|a, b| a < b, Constraint::ExclusiveMax)
+            }
             _ => {
                 // A step that divides often: small factors, times a power of ten either way.
                 let digits = random.one_of(&[1, 2, 3, 4, 5, 8, 25, 48, 625, 1024]);
                 let step = BigDecimal::new(digits.into(), random.below(24) as i64 - 4);
                 let of = units(&step);
-                (
-                    builder.multiple_of(step),
-                    (&value % of == BigInt::from(0), Constraint::MultipleOf),
-                )
+                builder.multiple_of = Some(step);
+                // The step judges the exact value, in either width.
+                let held = &value % of == BigInt::from(0);
+                (held, held, Constraint::MultipleOf)
             }
         };
         let options = format!("{builder:?}");
-        let parser = builder.build().expect("a parser");
-        let expected = if expected.0 {
-            Ok(())
-        } else {
-            broken(expected.1)
-        };
+        let parser = builder.build().expect("formats");
+        let judged = |held: bool| if held { Ok(()) } else { broken(expected.2) };
         let double = said(parser.parse_hex_float(&text).map(|_| ()));
-        assert_eq!(double, expected, "{text} {options}");
+        assert_eq!(double, judged(expected.0), "{text} {options}");
         let single = said(parser.parse_hex_float32(&text).map(|_| ()));
-        assert_eq!(single, expected, "{text} {options}");
-        counts[usize::from(kind == 4) * 2 + usize::from(expected.is_ok())] += 1;
+        assert_eq!(single, judged(expected.1), "{text} {options}");
+        counts[usize::from(kind == 4) * 2 + usize::from(expected.0)] += 1;
     }
     println!("bounds and steps, broken and met: {counts:?}");
     assert!(counts.iter().all(|&count| count > 2_000), "{counts:?}");
 }
 
-/// A power of two past every bound, or near the greatest and the least that a bound may be.
+/// A step judges the exact value of a hexadecimal float however far its exponent; a bound is a
+/// float of the width, and a text that rounds to an infinity is refused before either.
 #[test]
 fn a_hexadecimal_float_is_judged_however_far_its_exponent() {
     let decimal = |text: &str| BigDecimal::from_str(text).expect("a decimal");
-    let parser = |bound: &str| {
-        let builder = NumberParser::builder(wide()).min(decimal(&format!("-{bound}")));
-        builder.max(decimal(bound)).build().expect("a parser")
-    };
-    let read = |parser: &NumberParser, text: &str| said(parser.parse_hex_float(text));
-    // Ten to the power of 8192 lies between two to the powers of 27213 and 27214.
-    let great = parser("1e8192");
-    for within in [
-        "0x1p27213",
-        "0x1p-99999999999999999999",
-        "0x0p99999999999999999999",
-    ] {
-        assert!(read(&great, within).is_ok(), "{within}");
+    let read = |parser: &FloatFormat, text: &str| said(parser.read_hex_float(text));
+    let overflow = broken(Constraint::RefuseOverflow);
+    // A bound past the greatest float makes no format.
+    for bound in ["1e8192", "1e309", "-1e309"] {
+        let built = FloatFormat::builder()
+            .grammar(wide())
+            .max(decimal(bound))
+            .build();
+        assert!(built.is_err(), "{bound}");
     }
-    for past in ["0x1p27214", "0x1p36865", "0x1p99999999999999999999"] {
-        assert_eq!(read(&great, past), broken(Constraint::Max));
-        assert_eq!(read(&great, &format!("-{past}")), broken(Constraint::Min));
-    }
-    let small = parser("1e-8192");
+    let greatest = FloatFormat::builder()
+        .grammar(wide())
+        .min(decimal("-1e308"))
+        .max(decimal("1e308"))
+        .build()
+        .expect("a format");
+    assert!(read(&greatest, "0x1p1023").is_ok());
+    assert_eq!(read(&greatest, "0x1p1024"), overflow);
+    assert_eq!(read(&greatest, "0x1p99999999999999999999"), overflow);
+    assert_eq!(read(&greatest, "-0x1p99999999999999999999"), overflow);
+    assert_eq!(
+        read(&greatest, "0x1.FFFFFFFFFFFFFp1023"),
+        broken(Constraint::Max)
+    );
+    // A bound of 1e-8192 rounds to zero, and so does every text as small.
+    let small = FloatFormat::builder()
+        .grammar(wide())
+        .exclusive_min(decimal("-1e-8192"))
+        .exclusive_max(decimal("1e-8192"));
+    assert!(
+        small.build().is_err(),
+        "no float lies between -0 and 0, each excluded"
+    );
+    let small = FloatFormat::builder()
+        .grammar(wide())
+        .min(decimal("-1e-8192"))
+        .max(decimal("1e-8192"))
+        .build()
+        .expect("a format");
     for within in [
-        "0x1p-27214",
-        "0x1p-36865",
+        "0x1p-27213",
         "0x1p-99999999999999999999",
         "-0x0p0",
+        "-0x1p-1075",
     ] {
         assert!(read(&small, within).is_ok(), "{within}");
     }
-    assert_eq!(read(&small, "0x1p-27213"), broken(Constraint::Max));
-    assert_eq!(read(&small, "-0x1p-27213"), broken(Constraint::Min));
+    assert_eq!(read(&small, "0x1p-1074"), broken(Constraint::Max));
+    assert_eq!(read(&small, "-0x1p-1074"), broken(Constraint::Min));
 
     let step = |step: &str| {
-        let builder = NumberParser::builder(wide()).multiple_of(decimal(step));
-        builder.build().expect("a parser")
+        let builder = FloatFormat::builder().grammar(wide());
+        builder
+            .multiple_of(decimal(step))
+            .build()
+            .expect("a format")
     };
-    let whole = Ok(f64::INFINITY);
     let not = broken(Constraint::MultipleOf);
-    assert_eq!(read(&step("1e-8192"), "0x1p99999999999999999999"), whole);
-    assert_eq!(read(&step("3e-8192"), "0x1p99999999999999999999"), not);
-    assert_eq!(read(&step("3e-8192"), "0x3p99999999999999999999"), whole);
+    assert_eq!(read(&step("1e-8192"), "0x1p99999999999999999999"), overflow);
+    assert_eq!(read(&step("1e-8192"), "0x1p1023"), Ok(2f64.powi(1023)));
+    assert_eq!(read(&step("3e-8192"), "0x1p1023"), not);
+    assert_eq!(
+        read(&step("3e-8192"), "0x3p1000"),
+        Ok(3.0 * 2f64.powi(1000))
+    );
     assert_eq!(read(&step("1e-8192"), "0x1p-99999999999999999999"), not);
     assert_eq!(read(&step("1e-8192"), "0x1p-8192"), Ok(0.0));
     assert_eq!(read(&step("1e-8192"), "0x1p-8193"), not);
-    assert_eq!(read(&step("1e8192"), "0x1p99999999999999999999"), not);
+    assert_eq!(read(&step("1e300"), "0x1p1000"), not);
     // 10^3, whose fives the text's digits have to hold.
     assert_eq!(read(&step("1e3"), "0x7Dp3"), Ok(1000.0));
     assert_eq!(read(&step("1e3"), "0x7Dp2"), not);
@@ -499,14 +681,17 @@ fn a_hexadecimal_float_is_judged_however_far_its_exponent() {
 /// one below it is not.
 #[test]
 fn an_overflow_is_an_infinity_until_it_is_refused() {
-    fn check<F: FromNumber + PartialEq + std::fmt::Debug + Copy>(
+    fn check<F: FromNumber + Typed + PartialEq + std::fmt::Debug + Copy>(
         halfway: &BigInt,
         greatest: [F; 2],
         infinity: [F; 2],
     ) {
         let parser = |refuse| {
-            let builder = NumberParser::builder(wide()).refuse_overflow(refuse);
-            builder.build().expect("a parser")
+            let options = Options {
+                refuse_overflow: refuse,
+                ..Options::of(wide())
+            };
+            options.build().expect("formats")
         };
         for (at, sign) in ["", "-"].into_iter().enumerate() {
             for (text, past) in [
@@ -545,34 +730,56 @@ fn an_overflow_is_an_infinity_until_it_is_refused() {
         [f32::INFINITY, f32::NEG_INFINITY],
     );
 
-    let refusing = NumberParser::builder(wide()).refuse_overflow(true);
-    let refusing = refusing.build().expect("a parser");
-    let double = said(refusing.parse_hex_float("0x1p1024"));
-    assert_eq!(double, broken(Constraint::RefuseOverflow));
-    let single = said(refusing.parse_hex_float32("-0x1p128"));
-    assert_eq!(single, broken(Constraint::RefuseOverflow));
-    assert_eq!(refusing.parse_hex_float("0x1p128"), Ok(2f64.powi(128)));
-    let decimal = |text: &str| BigDecimal::from_str(text).expect("a decimal");
-    let bounded = |max| NumberParser::builder(wide()).max(max).build();
-    let far = bounded(decimal("1e400")).expect("a parser");
-    assert_eq!(far.parse::<f64>("1e350"), Ok(f64::INFINITY));
-    let ten = bounded(decimal("10")).expect("a parser");
+    // A hexadecimal float that rounds to an infinity is refused whatever the option.
+    for refuse in [false, true] {
+        let options = Options {
+            refuse_overflow: refuse,
+            ..Options::of(wide())
+        };
+        let refusing = options.build().expect("formats");
+        let double = said(refusing.parse_hex_float("0x1p1024"));
+        assert_eq!(double, broken(Constraint::RefuseOverflow));
+        let single = said(refusing.parse_hex_float32("-0x1p128"));
+        assert_eq!(single, broken(Constraint::RefuseOverflow));
+        assert_eq!(refusing.parse_hex_float("0x1p128"), Ok(2f64.powi(128)));
+        assert_eq!(refusing.parse_hex_float32("0x1p-999"), Ok(0.0));
+    }
+    let refusing = Options {
+        refuse_overflow: true,
+        ..Options::of(wide())
+    };
+    let refusing = refusing.build().expect("formats");
+    // An infinity read is judged by a bound on its side, and by none on the other.
+    let ten = Options {
+        max: Options::bound("10"),
+        ..Options::of(wide())
+    };
+    let ten = ten.build().expect("formats");
     assert_eq!(ten.parse::<f64>("-1e999"), Ok(f64::NEG_INFINITY));
+    assert_eq!(said(ten.parse::<f64>("1e999")), broken(Constraint::Max));
+    // Without special values, a text that rounds to an infinity is refused, the option or not.
+    let json = Formats::new(NumberGrammar::JSON);
+    assert_eq!(
+        said(json.parse::<f64>("1e999")),
+        broken(Constraint::RefuseOverflow)
+    );
+    assert_eq!(
+        said(json.parse::<f32>("-1e39")),
+        broken(Constraint::RefuseOverflow)
+    );
     // It changes no other read, and refuses no zero.
-    assert!(refusing.parse::<BigInt>(&"9".repeat(1024)).is_ok());
     assert!(refusing.parse::<BigDecimal>("1e1000").is_ok());
     assert_eq!(refusing.parse::<f64>("1e-999"), Ok(0.0));
-    assert_eq!(refusing.parse_hex_float32("0x1p-999"), Ok(0.0));
 }
 
 /// How `bigdecimal` writes a decimal is its own and moves with its version. What it writes is a number
 /// of RFC 8259 that reads back to the same value.
 #[test]
 fn a_decimal_written_is_the_decimal_read() {
-    let parser = NumberParser::new(wide());
+    let parser = Formats::new(wide());
     let read = |text: &str| parser.parse::<BigDecimal>(text).expect(text);
     let json = NumberGrammar::builder().max_length(1024).build();
-    let json = NumberParser::new(json.expect("a grammar"));
+    let json = Formats::new(json.expect("a grammar"));
     let mut random = Random(12);
     for _ in 0..20_000 {
         let length = 1 + random.below(30);
@@ -589,11 +796,11 @@ fn a_decimal_written_is_the_decimal_read() {
 /// A form is read as a parser with no option reads its text.
 #[test]
 fn a_form_reads_as_its_text_does() {
-    fn same<T: FromNumber + PartialEq + std::fmt::Debug>(text: &str) {
+    fn same<T: FromNumber + Typed + PartialEq + std::fmt::Debug>(text: &str) {
         let form = wide().parse(text).expect("a form");
         assert_eq!(
             form.to::<T>(),
-            NumberParser::new(wide()).parse::<T>(text),
+            Formats::new(wide()).parse::<T>(text),
             "{text}"
         );
     }
@@ -624,9 +831,7 @@ fn a_form_reads_as_its_text_does() {
         same::<f64>(text);
         same::<f32>(text);
         let form = wide().parse(text).expect("a form");
-        let bits = NumberParser::new(wide())
-            .parse::<f64>(text)
-            .map(f64::to_bits);
+        let bits = Formats::new(wide()).parse::<f64>(text).map(f64::to_bits);
         assert_eq!(form.to::<f64>().map(f64::to_bits), bits, "{text}");
         let part = match form {
             NumberForm::Integer(form) => form.to::<BigDecimal>(),
@@ -653,7 +858,7 @@ fn a_form_reads_as_its_text_does() {
 #[test]
 fn a_double_written_is_the_double_read() {
     let mut random = Random(8);
-    let parser = NumberParser::new(NumberGrammar::JSON);
+    let parser = Formats::new(NumberGrammar::JSON);
     let edges = [
         0.0,
         -0.0,
@@ -678,7 +883,7 @@ fn a_double_written_is_the_double_read() {
             "{text}"
         );
     }
-    let parser = NumberParser::new(wide());
+    let parser = Formats::new(wide());
     for value in [f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(parser.parse::<f64>(&float_text(value)), Ok(value));
     }

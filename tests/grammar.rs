@@ -7,7 +7,7 @@ mod random;
 
 use std::rc::Rc;
 
-use ltr8_number::{NumberForm, NumberGrammar, NumberParser, NumberParserError, Reason};
+use ltr8_number::{FloatFormat, NumberForm, NumberGrammar, NumberParserError, Reason, Width};
 use random::Random;
 
 #[derive(Clone, Debug)]
@@ -176,7 +176,8 @@ impl Switches {
         let unit = bytes("ij");
         let one = self.lead().then(magnitude.clone());
         let two = one.clone().then(bytes("-+")).then(magnitude);
-        two.then(unit.clone()).or(one.then(unit))
+        // A real alone is a complex number, of no imaginary part.
+        two.then(unit.clone()).or(one.clone().then(unit)).or(one)
     }
 
     fn hex_float(self) -> Rule {
@@ -211,25 +212,37 @@ type Answer = Result<(), (Reason, usize)>;
 fn answer<T>(read: Result<T, NumberParserError>) -> Answer {
     match read {
         Ok(_) => Ok(()),
+        // A float format refuses a text of the grammar that rounds to an infinity, for its value.
+        Err(refusal) if refusal.constraint() == Some(ltr8_number::Constraint::RefuseOverflow) => {
+            Ok(())
+        }
         Err(NumberParserError::Syntax { reason, index, .. }) => Err((reason, index)),
         Err(other) => panic!("{other:?}"),
     }
 }
 
 fn read(grammar: &NumberGrammar, rule: usize, text: &[u8]) -> Answer {
-    let parser = NumberParser::new(*grammar);
+    let wide = FloatFormat::builder()
+        .grammar(*grammar)
+        .build()
+        .expect("a format");
+    let narrow = FloatFormat::builder()
+        .grammar(*grammar)
+        .width(Width::Binary32);
+    let narrow = narrow.build().expect("a format");
     let reads = match rule {
         0 => vec![
             answer(grammar.parse(text)),
-            // No text is refused for its value, so these refuse what the grammar does.
-            answer(parser.parse::<f64>(text)),
-            answer(parser.parse::<f32>(text)),
+            // No text is refused for its value but an overflow, so these refuse what the grammar
+            // does.
+            answer(wide.read(text)),
+            answer(narrow.read_f32(text)),
         ],
         1 => vec![answer(grammar.parse_rational(text))],
         2 => vec![answer(grammar.parse_complex(text))],
         _ => vec![
-            answer(parser.parse_hex_float(text)),
-            answer(parser.parse_hex_float32(text)),
+            answer(wide.read_hex_float(text)),
+            answer(narrow.read_hex_float32(text)),
         ],
     };
     assert!(

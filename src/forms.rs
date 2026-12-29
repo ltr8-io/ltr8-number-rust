@@ -116,7 +116,7 @@ pub struct RationalForm<'t> {
 pub struct ComplexForm<'t> {
     pub(crate) real: Option<(Option<Sign>, &'t str)>,
     pub(crate) imaginary_sign: Option<Sign>,
-    pub(crate) imaginary: &'t str,
+    pub(crate) imaginary: Option<&'t str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -170,27 +170,28 @@ fn exponent(written: Option<(Option<Sign>, &str)>) -> i64 {
 /// The nearest value of a platform's type to a decimal, which its parser rounds once from the exact
 /// value. The grammar has read the text, so all its parser meets is a number it knows.
 fn nearest<F: Float>(text: &[u8]) -> F {
-    let parsed = if text.contains(&b'_') {
-        let text: String = text
-            .iter()
-            .filter(|&&byte| byte != b'_')
-            .map(|&byte| char::from(byte))
-            .collect();
-        text.parse().ok()
-    } else {
-        str::from_utf8(text).ok().and_then(|text| text.parse().ok())
-    };
-    parsed.expect("every decimal of the grammar is one the platform reads")
+    // A form's text is of 1,024 bytes at most, and its spelling for the platform's parser of a few
+    // more, so its separators are taken out on the stack.
+    let mut plain = [0u8; 1100];
+    let mut length = 0;
+    for &byte in text.iter().filter(|&&byte| byte != b'_') {
+        plain[length] = byte;
+        length += 1;
+    }
+    str::from_utf8(&plain[..length])
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .expect("every decimal of the grammar is one the platform reads")
 }
 
 impl NumberForm<'_> {
-    /// Reads this to an `i64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`.
+    /// Reads this to an `i64`, a `u64`, an `f64`, an `f32`, a `BigInt` or a `BigDecimal`.
     ///
-    /// It reads what [`NumberParser::new`](crate::NumberParser::new) of the same grammar does, and
-    /// refuses the same. A decimal is no integer, and is a `BigDecimal` where the power of ten of
-    /// its leading digit is from -6,176 to 6,144, decimal128's. A special value is an `f64` or an
-    /// `f32` alone.
-    /// Every other form is the nearest one, which is an infinity past the greatest.
+    /// It reads what the format of the type of no option reads under the same grammar, and refuses
+    /// the same, but that a float is the nearest one, which is an infinity past the greatest: a
+    /// [`FloatFormat`](crate::FloatFormat) whose grammar reads no special value refuses that. A
+    /// decimal is no integer, and is a `BigDecimal` where the power of ten of its leading digit is
+    /// from -6,176 to 6,144, decimal128's. A special value is an `f64` or an `f32` alone.
     ///
     /// ```
     /// use ltr8_number::NumberGrammar;
@@ -272,6 +273,10 @@ impl<'t> IntegerForm<'t> {
         to_i64(self.sign, without_separators(self.digits), 10)
     }
 
+    pub(crate) fn to_u64(self) -> Result<u64, NumberParserError> {
+        to_u64(self.sign, without_separators(self.digits), 10)
+    }
+
     pub(crate) fn exact(&self) -> Exact<impl DoubleEndedIterator<Item = u8> + Clone + use<'t>> {
         Exact::new(is_minus(self.sign), without_separators(self.digits), 0)
     }
@@ -306,6 +311,10 @@ impl<'t> BasedIntegerForm<'t> {
         to_i64(self.sign, without_separators(self.digits), self.radix)
     }
 
+    pub(crate) fn to_u64(self) -> Result<u64, NumberParserError> {
+        to_u64(self.sign, without_separators(self.digits), self.radix)
+    }
+
     pub(crate) fn is_negative(self) -> bool {
         is_minus(self.sign)
     }
@@ -325,6 +334,25 @@ fn to_i64(sign: Option<Sign>, mut digits: impl Iterator<Item = u8>, radix: u32) 
         0i64.checked_sub_unsigned(magnitude)
     } else {
         i64::try_from(magnitude).ok()
+    }
+}
+
+/// The integer of these digits, where a `u64` holds it: `-0` is 0.
+fn to_u64(
+    sign: Option<Sign>,
+    mut digits: impl Iterator<Item = u8>,
+    radix: u32,
+) -> Result<u64, NumberParserError> {
+    let negative = is_minus(sign);
+    let magnitude = digits.try_fold(0u64, |value, digit| {
+        let digit = char::from(digit).to_digit(radix)?;
+        value.checked_mul(radix.into())?.checked_add(digit.into())
+    });
+    match magnitude {
+        Some(0) => Ok(0),
+        Some(_) if negative => Err(NumberParserError::unsigned_range(true)),
+        Some(magnitude) => Ok(magnitude),
+        None => Err(NumberParserError::unsigned_range(negative)),
     }
 }
 
@@ -366,31 +394,43 @@ impl<'t> FloatForm<'t> {
     /// whatever its exponent, with a scale of 0 to 6,176: `bigdecimal` writes out the zeros even of
     /// a zero, so none is read with a scale it could not hold.
     pub(crate) fn to_decimal(self) -> Result<BigDecimal, NumberParserError> {
+        self.check_exponent()?;
         let exact = self.exact();
         let power = self.decimal.power();
         let power = if exact.is_zero() {
             power.clamp(LEAST_EXPONENT, 0)
-        } else if (LEAST_EXPONENT..=GREATEST_EXPONENT).contains(&exact.leading_exponent()) {
-            power
         } else {
-            return Err(NumberParserError::exponent(
-                exact.leading_exponent() < LEAST_EXPONENT,
-            ));
+            power
         };
         let digits: Vec<u8> = self.decimal.digits().collect();
         let digits = BigUint::parse_bytes(&digits, 10).expect("a decimal has one digit or more");
         Ok(BigDecimal::new(signed(self.sign, digits), -power))
     }
 
+    /// Refuses a decimal whose leading digit's power of ten is outside decimal128's, from its
+    /// digits and its exponent. A zero is never refused.
+    pub(crate) fn check_exponent(&self) -> Result<(), NumberParserError> {
+        let exact = self.exact();
+        if exact.is_zero()
+            || (LEAST_EXPONENT..=GREATEST_EXPONENT).contains(&exact.leading_exponent())
+        {
+            Ok(())
+        } else {
+            Err(NumberParserError::exponent(
+                exact.leading_exponent() < LEAST_EXPONENT,
+            ))
+        }
+    }
+
     /// Holds the digits of an integer to the limit of the grammar, before it is made.
-    fn hold(self, digits: i64) -> Result<(), NumberParserError> {
+    pub(crate) fn hold(self, digits: i64) -> Result<(), NumberParserError> {
         let most = self.max_length.0;
         if digits > i64::from(most) {
-            return Err(NumberParserError::length(
-                Constraint::MaxLength,
-                most.into(),
-                true,
-            ));
+            return Err(NumberParserError::Length {
+                constraint: Constraint::MaxLength,
+                count: None,
+                bound: most.into(),
+            });
         }
         Ok(())
     }
@@ -406,6 +446,17 @@ impl<'t> FloatForm<'t> {
         to_i64(self.sign, exact.integer(), 10).ok_or(range)
     }
 
+    /// The integer this is, where it is one that a `u64` holds.
+    pub(crate) fn to_u64(self) -> Result<u64, NumberParserError> {
+        let exact = self.to_integral()?;
+        let range = NumberParserError::unsigned_range(is_minus(self.sign));
+        // A `u64` has 20 digits at most.
+        if exact.integer_digits() > 20 {
+            return Err(range);
+        }
+        to_u64(self.sign, exact.integer(), 10)
+    }
+
     /// The integer this is, where it is one and has few enough digits.
     pub(crate) fn to_bigint(self) -> Result<BigInt, NumberParserError> {
         let exact = self.to_integral()?;
@@ -416,7 +467,7 @@ impl<'t> FloatForm<'t> {
     }
 
     /// The exact value, where it is an integer.
-    fn to_integral(
+    pub(crate) fn to_integral(
         self,
     ) -> Result<Exact<impl DoubleEndedIterator<Item = u8> + Clone + use<'t>>, NumberParserError>
     {
@@ -478,6 +529,14 @@ impl SpecialValueForm {
 }
 
 impl<'t> RationalForm<'t> {
+    /// The terms as written: the numerator, signed, and the denominator.
+    pub(crate) fn terms(&self) -> (BigInt, BigInt) {
+        (
+            signed(self.sign, integer(self.numerator, 10)),
+            integer(self.denominator, 10).into(),
+        )
+    }
+
     /// The sign, where one is written.
     pub fn sign(&self) -> Option<Sign> {
         self.sign
@@ -510,8 +569,9 @@ impl<'t> ComplexForm<'t> {
         self.imaginary_sign
     }
 
-    /// The imaginary part as written, without its sign or its unit.
-    pub fn imaginary(&self) -> &'t str {
+    /// The imaginary part as written, without its sign or its unit, where there is one: a real
+    /// alone, as `42`, has none.
+    pub fn imaginary(&self) -> Option<&'t str> {
         self.imaginary
     }
 }
@@ -526,7 +586,6 @@ impl HexFloatForm<'_> {
     pub(crate) fn exact(&self) -> ExactBinary {
         let digits: Vec<u8> = self.digits().collect();
         ExactBinary {
-            negative: is_minus(self.sign),
             significand: BigUint::parse_bytes(&digits, 16).expect("a rule reads one digit or more"),
             power: self.power(),
         }
