@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 
 use ltr8_number::bigdecimal::BigDecimal;
 use ltr8_number::bigdecimal::num_bigint::BigInt;
-use ltr8_number::{Constraint, Limit, NumberGrammar, NumberParser, NumberParserError, Reason};
+use ltr8_number::{
+    Constraint, DecimalFormat, DecimalFormatBuilder, IntegerFormat, Limit, NumberGrammar,
+    NumberParserError, Reason,
+};
 
 fn wide() -> NumberGrammar {
     let grammar = NumberGrammar::builder().allow_leading_point(true);
@@ -20,15 +23,15 @@ enum Refused {
 }
 
 /// What a read of a decimal gave: its unscaled digits and its scale, or the constraint refused.
-fn read(parser: &NumberParser, text: &str) -> Result<(String, i64), Refused> {
-    match parser.parse::<BigDecimal>(text) {
+fn read(parser: &DecimalFormat, text: &str) -> Result<(String, i64), Refused> {
+    match parser.read(text) {
         Ok(value) => {
             let (digits, scale) = value.into_bigint_and_scale();
             Ok((digits.to_string(), scale))
         }
-        Err(NumberParserError::Constraint { constraint, .. }) => {
-            Err(Refused::Constraint(constraint))
-        }
+        Err(refusal) if refusal.constraint().is_some() => Err(Refused::Constraint(
+            refusal.constraint().expect("a constraint"),
+        )),
         Err(NumberParserError::Limit {
             limit,
             bound,
@@ -43,8 +46,15 @@ fn read(parser: &NumberParser, text: &str) -> Result<(String, i64), Refused> {
     }
 }
 
-fn plain() -> NumberParser {
-    NumberParser::new(wide())
+fn decimals(grammar: NumberGrammar) -> DecimalFormat {
+    DecimalFormat::builder()
+        .grammar(grammar)
+        .build()
+        .expect("a format")
+}
+
+fn plain() -> DecimalFormat {
+    decimals(wide())
 }
 
 #[test]
@@ -89,7 +99,7 @@ fn each_end_and_one_past_it_of_either_sign() {
 /// would have written out.
 #[test]
 fn a_value_of_many_digits_written_out_is_read_at_the_default_length() {
-    let parser = NumberParser::new(NumberGrammar::JSON);
+    let parser = DecimalFormat::STANDARD;
     for (text, scale) in [("1e200", -200), ("1e1024", -1024), ("1e4932", -4932)] {
         assert_eq!(read(&parser, text), Ok(("1".into(), scale)), "{text}");
     }
@@ -151,8 +161,8 @@ fn an_exponent_is_judged_from_the_text_and_costs_nothing() {
     let took = began.elapsed();
     assert!(took < Duration::from_secs(2), "{took:?}");
     // Nor does a value that is read cost more than its digits and its exponent.
-    let value = parser.parse::<BigDecimal>("9e6144").expect("a decimal");
-    let other = parser.parse::<BigDecimal>("9e-6176").expect("a decimal");
+    let value = parser.read("9e6144").expect("a decimal");
+    let other = parser.read("9e-6176").expect("a decimal");
     let began = Instant::now();
     let _ = (&value + &other, &value * &other, value.to_plain_string());
     assert!(began.elapsed() < Duration::from_millis(500));
@@ -162,11 +172,10 @@ fn an_exponent_is_judged_from_the_text_and_costs_nothing() {
 fn the_exponent_is_judged_after_the_length_and_before_the_bounds() {
     let grammar = NumberGrammar::builder().min_length(3).max_length(8);
     let grammar = grammar.build().expect("a grammar");
-    let bounded =
-        |make: fn(ltr8_number::NumberParserBuilder) -> ltr8_number::NumberParserBuilder| {
-            let parser = make(NumberParser::builder(grammar));
-            parser.build().expect("a parser")
-        };
+    let bounded = |make: fn(DecimalFormatBuilder) -> DecimalFormatBuilder| {
+        let parser = make(DecimalFormat::builder().grammar(grammar));
+        parser.build().expect("a format")
+    };
     let parser = bounded(|b| b.min(1).max(100).multiple_of(5));
     // A length refused is refused first, whatever it is.
     assert_eq!(
@@ -218,10 +227,10 @@ fn the_exponent_is_judged_after_the_length_and_before_the_bounds() {
 #[test]
 fn a_form_and_every_grammar_hold_the_same_range() {
     for grammar in [NumberGrammar::JSON, wide()] {
-        let parser = NumberParser::new(grammar);
+        let parser = decimals(grammar);
         for text in ["1e6144", "1e6145", "1e-6176", "1e-6177", "0e-9999"] {
             let form = grammar.parse(text).expect("a form");
-            assert_eq!(form.to::<BigDecimal>(), parser.parse::<BigDecimal>(text));
+            assert_eq!(form.to::<BigDecimal>(), parser.read(text));
         }
     }
 }
@@ -229,41 +238,43 @@ fn a_form_and_every_grammar_hold_the_same_range() {
 /// An integer keeps its limit on the digits it has written out.
 #[test]
 fn an_integer_keeps_its_limit_on_its_digits() {
-    let parser = NumberParser::builder(NumberGrammar::JSON).allow_integral_decimals(true);
-    let parser = parser.build().expect("a parser");
-    assert!(parser.parse::<BigInt>("1e127").is_ok());
+    let parser = IntegerFormat::builder().allow_integral_decimals(true);
+    let parser = parser.build().expect("a format");
+    assert!(parser.read("1e127").is_ok());
     for text in ["1e128", "1e6145", "1e1000000000"] {
-        let refusal = parser.parse::<BigInt>(text).expect_err(text);
+        let refusal = parser.read(text).expect_err(text);
+        // The text is within its length, so the refusal counts none.
         assert!(
             matches!(
                 refusal,
-                NumberParserError::Constraint {
+                NumberParserError::Length {
                     constraint: Constraint::MaxLength,
+                    count: None,
+                    bound: 128,
                     ..
                 }
             ),
-            "{text}"
+            "{text}: {refusal:?}"
         );
     }
+    let _: Option<BigInt> = parser.try_read("1e127");
     // A decimal of the same text is read as a decimal.
-    assert!(parser.parse::<BigDecimal>("1e128").is_ok());
+    assert!(DecimalFormat::STANDARD.read("1e128").is_ok());
 }
 
 /// A based integer is judged by its text alone, and a decimal that its form makes is within range.
 #[test]
 fn a_based_integer_is_not_held_to_the_exponent() {
     let grammar = NumberGrammar::builder().allow_radix_prefixes(true);
-    let parser = NumberParser::new(grammar.max_length(1024).build().expect("a grammar"));
+    let parser = decimals(grammar.max_length(1024).build().expect("a grammar"));
     let text = format!("0x{}", "f".repeat(1022));
-    assert!(parser.parse::<BigDecimal>(&text).is_ok());
+    assert!(parser.read(&text).is_ok());
 }
 
 #[test]
 fn the_refusal_holds_nothing_of_the_text() {
     let parser = plain();
-    let refusal = parser
-        .parse::<BigDecimal>("123456789e6145")
-        .expect_err("a refusal");
+    let refusal = parser.read("123456789e6145").expect_err("a refusal");
     assert!(matches!(
         refusal,
         NumberParserError::Limit {
@@ -276,7 +287,7 @@ fn the_refusal_holds_nothing_of_the_text() {
     let said = refusal.to_string();
     assert_eq!(
         said,
-        "the value is outside decimal128's exponent range, -6176 to 6144"
+        "the decimal's leading digit is past the power of ten 6144"
     );
     assert!(!said.contains("123456789"));
 }
@@ -284,9 +295,9 @@ fn the_refusal_holds_nothing_of_the_text() {
 /// A text that is no number of the grammar is refused for its form, whatever its exponent.
 #[test]
 fn the_form_is_judged_before_the_exponent() {
-    let parser = NumberParser::new(NumberGrammar::JSON);
+    let parser = DecimalFormat::STANDARD;
     for (text, at) in [("1e6145x", 6), ("+1e6145", 0), ("1e-6177.", 7)] {
-        let refusal = parser.parse::<BigDecimal>(text).expect_err(text);
+        let refusal = parser.read(text).expect_err(text);
         assert!(
             matches!(
                 refusal,

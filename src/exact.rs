@@ -127,47 +127,13 @@ impl<D: DoubleEndedIterator<Item = u8> + Clone> Exact<D> {
 
 /// The exact value of a hexadecimal float: a significand times a power of two.
 ///
-/// The power of two may be as far as an exponent is written, so it is written out only where it is
-/// near the size of a bound.
+/// The power of two may be as far as an exponent is written, so it is never written out.
 pub(crate) struct ExactBinary {
-    pub(crate) negative: bool,
     pub(crate) significand: BigUint,
     pub(crate) power: i64,
 }
 
 impl ExactBinary {
-    /// Compares this with a bound: an integer times ten to the power of `power`.
-    pub(crate) fn compare(&self, negative: bool, digits: &BigUint, power: i64) -> Ordering {
-        // A bound that is not zero lies between two to the power of this and one over it.
-        const FAR: i64 = 4 * (BOUND_DIGITS as i64 + BOUND_EXPONENT);
-        let signum = |negative, magnitude: &BigUint| match (magnitude.bits(), negative) {
-            (0, _) => 0,
-            (_, true) => -1,
-            (_, false) => 1,
-        };
-        let sign: i8 = signum(self.negative, &self.significand);
-        let order = sign.cmp(&signum(negative, digits));
-        if order.is_ne() || sign == 0 {
-            return order;
-        }
-        let size = self.significand.bits() as i64 + self.power;
-        let order = if size > FAR {
-            Ordering::Greater
-        } else if size < -FAR {
-            Ordering::Less
-        } else {
-            // Each side is multiplied by the powers that the other divides by.
-            let value = &self.significand << self.power.max(0);
-            let bound = digits << (-self.power).max(0);
-            (value * power_of(10, -power)).cmp(&(bound * power_of(10, power)))
-        };
-        if self.negative {
-            order.reverse()
-        } else {
-            order
-        }
-    }
-
     /// Whether this is a whole multiple of `step` times ten to the power of `step_power`.
     ///
     /// It is where the twos of the step divide it and the rest of the step does, since the two have

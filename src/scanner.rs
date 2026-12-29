@@ -21,6 +21,10 @@ pub(crate) struct Scanner<'g, 't> {
     grammar: &'g NumberGrammar,
     text: &'t [u8],
     at: usize,
+    /// Whether the rule is to read the whole text, and not a number that opens it.
+    whole: bool,
+    /// A refusal for what a part of the text is, which no index of the rule gives.
+    refused: Option<(Reason, usize)>,
 }
 
 impl<'g, 't> Scanner<'g, 't> {
@@ -29,6 +33,8 @@ impl<'g, 't> Scanner<'g, 't> {
             grammar,
             text,
             at: 0,
+            whole: true,
+            refused: None,
         }
     }
 
@@ -44,6 +50,7 @@ impl<'g, 't> Scanner<'g, 't> {
     }
 
     pub(crate) fn end_of_number(mut self) -> Result<usize, NumberParserError> {
+        self.whole = false;
         match self.number() {
             Ok(_) => Ok(self.at),
             Err(Incomplete) => Err(self.refusal()),
@@ -51,6 +58,9 @@ impl<'g, 't> Scanner<'g, 't> {
     }
 
     fn refusal(&self) -> NumberParserError {
+        if let Some((reason, index)) = self.refused {
+            return NumberParserError::syntax(reason, index);
+        }
         let reason = if self.at == self.text.len() {
             Reason::End
         } else {
@@ -112,6 +122,9 @@ impl<'g, 't> Scanner<'g, 't> {
     }
 
     fn natural(&mut self) -> Scanned<&'t str> {
+        if self.grammar.leading_zeros {
+            return self.digits(10);
+        }
         let start = self.at;
         match self.take(b"0") {
             Some(_) => Ok(self.since(start)),
@@ -127,6 +140,9 @@ impl<'g, 't> Scanner<'g, 't> {
     }
 
     fn exponent(&mut self) -> Scanned<Option<(Option<Sign>, &'t str)>> {
+        if self.grammar.refuse_exponent {
+            return Ok(None);
+        }
         match self.take(b"eE") {
             Some(_) => Ok(Some((self.sign(b"-+"), self.digits(10)?))),
             None => Ok(None),
@@ -147,7 +163,14 @@ impl<'g, 't> Scanner<'g, 't> {
     }
 
     pub(crate) fn number(&mut self) -> Scanned<NumberForm<'t>> {
+        let start = self.at;
         let sign = self.lead();
+        if !self.grammar.special_values && self.peek() == Some(b'.') {
+            if let Some(reason) = self.left_out(sign) {
+                self.refused = Some((reason, start));
+                return Err(Incomplete);
+            }
+        }
         let next = self.text.get(self.at + 1).copied();
         match (self.peek(), next) {
             (Some(b'0'), Some(b'x')) if self.grammar.radix_prefixes => self.based(sign, 16),
@@ -163,8 +186,41 @@ impl<'g, 't> Scanner<'g, 't> {
         }
     }
 
+    /// The reason a special value is refused for where the switch leaves it out: where, with the
+    /// switch on, a special value stands here, whole where the rule reads the whole text.
+    fn left_out(&self, sign: Option<Sign>) -> Option<Reason> {
+        let mut probe = Scanner {
+            grammar: self.grammar,
+            text: self.text,
+            at: self.at,
+            whole: self.whole,
+            refused: None,
+        };
+        let Ok(NumberForm::SpecialValue(form)) = probe.special(sign) else {
+            return None;
+        };
+        if self.whole && probe.at != self.text.len() {
+            return None;
+        }
+        Some(match form.value {
+            SpecialValue::Nan => Reason::Nan,
+            SpecialValue::Infinity => Reason::Infinity,
+        })
+    }
+
+    /// The reason a text that is, whole, a special value with the switch on, is refused for by a
+    /// rule that holds none: `NAN` or `INFINITY`, and the caller says `SPECIAL_VALUE` where the
+    /// switch is on.
+    pub(crate) fn special_whole(mut self) -> Option<Reason> {
+        let sign = self.lead();
+        if self.peek() != Some(b'.') {
+            return None;
+        }
+        self.left_out(sign)
+    }
+
     fn plain(&mut self, sign: Option<Sign>) -> Scanned<NumberForm<'t>> {
-        Ok(match self.decimal()? {
+        Ok(match self.bounded_decimal()? {
             Decimal {
                 integer: Some(digits),
                 fraction: None,
@@ -177,6 +233,77 @@ impl<'g, 't> Scanner<'g, 't> {
                 max_length: MaxLength(self.grammar.max_length as u16),
             }),
         })
+    }
+
+    /// A `decimal` or a `natural` of `number`, held to the bounds on digits.
+    ///
+    /// A bound stops a run where the grammar with no bound would read on, a digit or a separator
+    /// after the last digit the bound admits, or a point or an exponent's letter after more digits
+    /// than a decimal's bound admits; there the rule stops, so that a scan does not end there.
+    fn bounded_decimal(&mut self) -> Scanned<Decimal<'t>> {
+        let grammar = self.grammar;
+        let integer = match self.peek() {
+            Some(b'.') if grammar.leading_point => None,
+            _ if grammar.leading_zeros => Some(self.bounded_digits(grammar.max_integer_digits)?),
+            _ => match self.take(b"0") {
+                Some(_) => Some((self.since(self.at - 1), 1)),
+                None => Some(self.bounded_digits(grammar.max_integer_digits)?),
+            },
+        };
+        if let (Some((_, count)), Some(bound)) = (integer, grammar.decimal_integer_digits()) {
+            let decimal = match self.peek() {
+                Some(b'.') => true,
+                Some(b'e' | b'E') => !grammar.refuse_exponent,
+                _ => false,
+            };
+            if decimal && count > bound {
+                return Err(Incomplete);
+            }
+        }
+        let fraction = match self.take(b".") {
+            Some(_) => Some(self.bounded_digits(grammar.max_fraction_digits)?.0),
+            None => None,
+        };
+        Ok(Decimal {
+            integer: integer.map(|(digits, _)| digits),
+            fraction,
+            exponent: self.exponent()?,
+        })
+    }
+
+    /// A run of decimal digits of at most `bound` digits, and its count of digits.
+    fn bounded_digits(&mut self, bound: Option<u64>) -> Scanned<(&'t str, u64)> {
+        let start = self.at;
+        let mut count = 0u64;
+        loop {
+            match self.peek() {
+                Some(byte) if byte.is_ascii_digit() => {
+                    self.at += 1;
+                    count += 1;
+                }
+                _ => return Err(Incomplete),
+            }
+            loop {
+                let full = bound.is_some_and(|bound| count >= bound);
+                match self.peek() {
+                    Some(byte) if byte.is_ascii_digit() => {
+                        if full {
+                            return Err(Incomplete);
+                        }
+                        self.at += 1;
+                        count += 1;
+                    }
+                    Some(b'_') if self.grammar.separators => {
+                        if full {
+                            return Err(Incomplete);
+                        }
+                        break;
+                    }
+                    _ => return Ok((self.since(start), count)),
+                }
+            }
+            self.at += 1;
+        }
     }
 
     fn based(&mut self, sign: Option<Sign>, radix: u32) -> Scanned<NumberForm<'t>> {
@@ -208,33 +335,47 @@ impl<'g, 't> Scanner<'g, 't> {
         let sign = self.lead();
         let numerator = self.natural()?;
         self.literal(b"/")?;
-        if self.peek() == Some(b'0') {
+        let start = self.at;
+        if !self.grammar.leading_zeros && self.peek() == Some(b'0') {
+            return Err(Incomplete);
+        }
+        let denominator = self.digits(10)?;
+        // A whole run of zeros alone is refused at its start, where its fault is.
+        if denominator.bytes().all(|byte| matches!(byte, b'0' | b'_')) {
+            self.at = start;
             return Err(Incomplete);
         }
         Ok(RationalForm {
             sign,
             numerator,
-            denominator: self.digits(10)?,
+            denominator,
         })
     }
 
     pub(crate) fn complex(&mut self) -> Scanned<ComplexForm<'t>> {
         let sign = self.lead();
         let first = self.magnitude()?;
-        let form = match self.sign(b"-+") {
-            Some(imaginary_sign) => ComplexForm {
-                real: Some((sign, first)),
-                imaginary_sign: Some(imaginary_sign),
-                imaginary: self.magnitude()?,
-            },
-            None => ComplexForm {
+        Ok(match self.sign(b"-+") {
+            Some(imaginary_sign) => {
+                let imaginary = self.magnitude()?;
+                self.take(b"ij").ok_or(Incomplete)?;
+                ComplexForm {
+                    real: Some((sign, first)),
+                    imaginary_sign: Some(imaginary_sign),
+                    imaginary: Some(imaginary),
+                }
+            }
+            None if self.take(b"ij").is_some() => ComplexForm {
                 real: None,
                 imaginary_sign: sign,
-                imaginary: first,
+                imaginary: Some(first),
             },
-        };
-        self.take(b"ij").ok_or(Incomplete)?;
-        Ok(form)
+            None => ComplexForm {
+                real: Some((sign, first)),
+                imaginary_sign: None,
+                imaginary: None,
+            },
+        })
     }
 
     fn magnitude(&mut self) -> Scanned<&'t str> {

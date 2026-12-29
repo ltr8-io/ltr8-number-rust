@@ -1,12 +1,15 @@
 # ltr8-number — a number's text and its value
 
-A Rust library that reads a number's text in full and gives its exact value: RFC 8259's `number`,
-and the forms other standards define.
+A Rust library that reads a number's text in full and gives its exact value, and writes a number's
+text: RFC 8259's `number`, and the forms other standards define.
 
 `src/grammar.rs` holds the options of a grammar and its reads, `src/scanner.rs` the rules, a method
-each, and `src/forms.rs` what they read and its values. `src/parser.rs` holds the typed reads, the
-bounds and the step, `src/read.rs` the types read to, `src/exact.rs` the judging of an exact value,
-and `src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
+each, and `src/forms.rs` what they read and its values. `src/format.rs` holds the formats of an
+integer, a decimal and a float, `src/terms.rs` those of a rational and a complex number,
+`src/bounds.rs` their sizes, bounds and steps, and `src/writer.rs` the `DecimalWriter`.
+`src/spell.rs` spells a written text on the stack, and `src/sink.rs` is what a write appends to.
+`src/read.rs` holds the types read to, `src/exact.rs` the judging of an exact value, and
+`src/rounding.rs` the rounding of a significand of base 2, 8 or 16.
 
 `README.md` is the account a consumer reads.
 
@@ -125,14 +128,25 @@ Each is easy to break silently; the test that holds it is named.
 - **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
   port declares it lacks: no text of Rust's holds one (`tests/hub`). The 779 of `octets` run too,
   as a slice of bytes and as one of a larger slice. The counts are asserted, so a change of the pin
-  changes them. 24 cases give a length below zero, which no `usize` holds, and the
-  reader takes that for the refusal. An option that the reader does not know, or that the case's
-  format does not take, fails the case (`a_case_of_an_option_not_known_fails`).
+  changes them. 57 cases give a figure below zero, a length, a bound on digits or a size's bits,
+  which no `u64` holds, and the reader takes that for the refusal. Every case whose text a format
+  reads is written back, under the case's options, and read again. An option that the reader does
+  not know, or that the case's format does not take, fails the case
+  (`a_case_of_an_option_not_known_fails`).
 - **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
   there.** Where it stops is then a refusal's index. `tests/grammar.rs` reads the ABNF a second way
   and asks both of every short text.
 - **A text of a length the grammar does not admit is refused before any of it is read**, by every
-  read but `scan` (`tests/refusals.rs`, which holds the figures `README.md` states).
+  read but `scan` (`tests/refusals.rs`, which holds the figures `README.md` states). A refusal of a
+  length counts the text's code points, and a write's counts the text it would write
+  (`an_index_is_of_the_range_and_a_count_of_its_code_points`).
+- **A write is judged by the read of the text it would write**, and refuses with that read's error,
+  its index into that text; a refused write leaves the sink as it was. The text is counted, and
+  spelled on the stack only where the count is within the grammar's lengths, so no value of any
+  size is written out to be refused (`tests/formats.rs`).
+- **A check answers as its read or its write does, makes no error, and takes no heap** but for a
+  step, and a bound or a size against a based integer past 128 bits (`tests/tie.rs`,
+  `tests/allocations.rs`, and every case in `tests/hub`).
 - **No read does work in proportion to an exponent.** A value is compared and its step judged on
   its digits and its power of ten, in `src/exact.rs`, and not by `BigDecimal`, some of whose
   operations write out the zeros (`no_text_runs_long`,
@@ -150,26 +164,37 @@ Each is easy to break silently; the test that holds it is named.
   `an_integer_keeps_its_limit_on_its_digits`). The widest values read are quick to compute with
   (`no_value_is_slow_to_compute_with`).
 - **No text panics** (`no_text_panics`). Each `expect` in `src/` says what makes it so.
-- **A bound and a step judge the exact value of the text**, never the float it rounds to, so every
-  read agrees (`a_bound_and_a_step_judge_the_exact_value`,
+- **A bound of an integer or a decimal and every step judge the exact value of the text.** A float
+  format's bounds are rounded once to its width where it is made, and judge the float read
+  (`a_bound_and_a_step_judge_the_exact_value`,
   `a_hexadecimal_float_is_judged_by_its_exact_value`).
-- **A hexadecimal float is judged in powers of two**, and its own is written out only where it is
-  near the size of a bound (`a_hexadecimal_float_is_judged_however_far_its_exponent`).
+- **A float is written in its fewest digits, the nearest, and of two as near the even**, judged
+  in integers on the stack where `{:e}` gives the odd of two; and a float format with a step is
+  made only where a multiple of it rounds to a float within its rounded bounds, the range past the
+  greatest float ending, not held, where a value rounds to the infinity. Each is held against an
+  oracle of exact fractions of the test's own (`tests/oracle`).
+- **Two formats are equal where their options are**, as the accessors answer them: a bound of `1`
+  and of `1.0` differ (`every_type_is_send_and_sync_and_compared_by_value`).
+- **A hexadecimal float's step is judged in powers of two**, never written out
+  (`a_hexadecimal_float_is_judged_however_far_its_exponent`).
 - **A read rounds once**, to an `f64` or an `f32`. The platform's parser rounds a decimal, and
   `src/rounding.rs` the rest (`tests/values.rs`).
-- **A float read answers the nearest, which may be an infinity**, and only `refuse_overflow` refuses
-  that. A form has no option, so it answers the infinity
+- **A float read answers the nearest, which may be an infinity**, where the grammar reads special
+  values and `refuse_overflow` is off; otherwise a finite text that rounds to one is refused, and
+  `read_hex_float` always refuses it. A form has no option, so it answers the infinity
   (`an_overflow_is_an_infinity_until_it_is_refused`).
-- **A hexadecimal float is no number**: `parse` refuses it to every type, and `parse_hex_float` and
-  `parse_hex_float32` alone read it (`tests/grammar.rs`).
+- **A hexadecimal float is no number**: `parse` refuses it to every type, and `read_hex_float` and
+  `read_hex_float32` alone read it (`tests/grammar.rs`). No float is written as one.
 - **`float128` and `float256` are not supported**, which is the project's decision. The README says
   so in the hub README's words.
 - **A refusal holds nothing of the text**, so it is safe to log.
 - **The errors and their enums are `#[non_exhaustive]`**, so that a new reason breaks no caller.
-- **A grammar's options and `NumberParser::new` work in a constant**, and a grammar's reads do not
-  (`tests/refusals.rs`).
-- **No signature of a read or a conversion names a type of `bigdecimal`**: the caller names it, to
-  `parse::<T>` and `to::<T>`, so that another version's type, or another crate's, can join beside
-  it.
+- **A grammar's options, a `RationalFormat`, a `ComplexFormat`, a `DecimalWriter` and each
+  `STANDARD` work in a constant**, and a grammar's reads do not
+  (`a_grammar_and_a_plain_format_are_constants`).
+- **Every format, builder and error is `Send` and `Sync`**, asserted where it compiles
+  (`every_type_is_send_and_sync_and_compared_by_value`).
+- **`unsafe` is forbidden in `src/`**, and allowed in `tests/allocations.rs` alone, which wraps the
+  system allocator to count.
 - **`Cargo.toml` asks for the oldest `bigdecimal` that works.** `scripts/test-lowest.sh` runs the
   tests on it, with the oldest of what it brings.
