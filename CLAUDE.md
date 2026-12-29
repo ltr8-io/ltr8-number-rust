@@ -125,14 +125,14 @@ major version is the project's, released in every port together under the hub's
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite runs and passes, but the seven of `lone_surrogates`**, which the
-  port declares it lacks: no text of Rust's holds one (`tests/hub`). The 779 of `octets` run too,
-  as a slice of bytes and as one of a larger slice. The counts are asserted, so a change of the pin
-  changes them. 57 cases give a figure below zero, a length, a bound on digits or a size's bits,
-  which no `u64` holds, and the reader takes that for the refusal. Every case whose text a format
-  reads is written back, under the case's options, and read again. An option that the reader does
-  not know, or that the case's format does not take, fails the case
-  (`a_case_of_an_option_not_known_fails`).
+- **Every case of the hub's suite runs, but the seven of `lone_surrogates`**, which the port
+  declares it lacks: no text of Rust's holds one. The suite is read by the shared reader of case
+  format version 3, `tests/reader/`, copied byte for byte from ltr8-io/ltr8-datetime-rust and
+  never edited here, through this port's adapter, `tests/hub/adapter.rs`, the one file of it that
+  names the library. `tests/hub/counts.rs` holds the figures of a run at the pin, which
+  `LTR8_WRITE_COUNTS=tests/hub/counts.rs cargo test --test hub` writes. The target `hub` runs
+  every test or none, so `cargo test <filter>` fails at it: a filter names one target, as
+  `cargo test --lib <filter>` or `cargo test --test formats <filter>`.
 - **The scanner is the hub's ABNF, a method a rule, and takes a byte only where some text has it
   there.** Where it stops is then a refusal's index. `tests/grammar.rs` reads the ABNF a second way
   and asks both of every short text.
