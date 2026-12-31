@@ -3,7 +3,7 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parser is replaced by formats, each of which reads a text to a value and writes a value back.
 These break a 1.0 caller; the README's From 1.0 says what each becomes.
