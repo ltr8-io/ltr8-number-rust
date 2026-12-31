@@ -3,13 +3,10 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parser is replaced by formats, each of which reads a text to a value and writes a value back.
 These break a 1.0 caller; the README's From 1.0 says what each becomes.
-
-The tests read the hub's suite at version 3 of the case format, through the reader the Rust ports
-share. The published crate is unchanged by it.
 
 - `NumberParser`, `NumberParserBuilder`, `parse::<T>`, `parse_hex_float` and `parse_hex_float32`
   are gone. `IntegerFormat` reads to a `BigInt`, an `i64` or a `u64`; `DecimalFormat` to a
@@ -18,17 +15,6 @@ share. The published crate is unchanged by it.
   to a `Complex`. Each is made by `builder()`, takes a grammar by `.grammar(g)`, and has a
   `STANDARD` of no option, which `Default` answers. Each read has a `try_` form, which makes no
   error, and `read_str` and `is_valid`.
-- Each format writes, to a `String` or a `Vec<u8>` (`Sink`): `write`, `write_str`, and of a
-  rational and a complex number `write_parts`, with `is_writable` beside each. A write refuses as
-  the read of the text it would write does, and leaves the sink as it was. An integer is written as
-  RFC 8259's `int`; a decimal as the General Decimal Arithmetic's scientific string with its scale
-  kept and a lowercase `e`; a float in ECMAScript's layout with `-0` kept, and `.nan`, `.inf` and
-  `-.inf`; a rational as its terms, not reduced; and a complex number with both parts, so 42 is
-  `42+0i`. Under `refuse_exponent` a decimal and a float are written plain.
-- `DecimalWriter` writes an exact decimal as plain text to a number of places, rounded by
-  `Rounding::HalfEven` or `Rounding::HalfAwayFromZero`, with `max_fraction_digits`,
-  `min_fraction_digits` and `max_integer_digits`. A text longer than 2^29 - 24 code points is
-  `DecimalWriterError::TooLong`, refused before it is built.
 - The grammar has two switches more, `allow_leading_zeros` and `refuse_exponent`, and three bounds
   on digits, `max_integer_digits`, `max_decimal_integer_digits` and `max_fraction_digits`, each of
   1 to 1,024. A digit past one is refused as `Character`, by `scan` too. Its lengths are `u64`.
@@ -39,10 +25,6 @@ share. The published crate is unchanged by it.
 - `.nan` and an infinity where the grammar reads no special value are refused as the new reasons
   `Nan` and `Infinity`, at their start, and not as `Character`. A float format refuses `.nan` as
   `Nan` where it has a bound or a step.
-- A format of an integer, a decimal or a float takes a `size`, `IntegerSize::signed(bits)` or
-  `IntegerSize::unsigned(bits)`, of 1 to 3,401 bits, refused as `NumberParserError::Size`.
-- `IntegerFormat::read_u64` reads to a `u64`, and `FromNumber` is implemented for `u64`.
-  `Limit::Range` of a `u64` has the bound 0, or -1, the raw bits of `u64::MAX`.
 - A float format rounds its bounds once to its width, where it is made, and judges the float read
   by them; the step judges the text's exact value. A bound that rounds to an infinity makes no
   format, nor do bounds with no float between them. Two bounds are ordered as they round, so a
@@ -67,6 +49,21 @@ share. The published crate is unchanged by it.
 
 These are added, and break no caller:
 
+- Each format writes, to a `String` or a `Vec<u8>` (`Sink`): `write`, `write_str`, and of a
+  rational and a complex number `write_parts`, with `is_writable` beside each. A write refuses as
+  the read of the text it would write does, and leaves the sink as it was. An integer is written as
+  RFC 8259's `int`; a decimal as the General Decimal Arithmetic's scientific string with its scale
+  kept and a lowercase `e`; a float in ECMAScript's layout with `-0` kept, and `.nan`, `.inf` and
+  `-.inf`; a rational as its terms, not reduced; and a complex number with both parts, so 42 is
+  `42+0i`. Under `refuse_exponent` a decimal and a float are written plain.
+- `DecimalWriter` writes an exact decimal as plain text to a number of places, rounded by
+  `Rounding::HalfEven` or `Rounding::HalfAwayFromZero`, with `max_fraction_digits`,
+  `min_fraction_digits` and `max_integer_digits`. A text longer than 2^29 - 24 code points is
+  `DecimalWriterError::TooLong`, refused before it is built.
+- A format of an integer, a decimal or a float takes a `size`, `IntegerSize::signed(bits)` or
+  `IntegerSize::unsigned(bits)`, of 1 to 3,401 bits, refused as `NumberParserError::Size`.
+- `IntegerFormat::read_u64` reads to a `u64`, and `FromNumber` is implemented for `u64`.
+  `Limit::Range` of a `u64` has the bound 0, or -1, the raw bits of `u64::MAX`.
 - `NumberBound` is `Eq` and `Hash`, of its digits and its scale as given, so `1` and `1.0` are not
   equal, and a format is equal to another where its options are, as its accessors answer them.
 
