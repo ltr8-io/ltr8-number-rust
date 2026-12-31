@@ -8,9 +8,6 @@ port; its patch is this port's own.
 The parser is replaced by formats, each of which reads a text to a value and writes a value back.
 These break a 1.0 caller; the README's From 1.0 says what each becomes.
 
-The tests read the hub's suite at version 3 of the case format, through the reader the Rust ports
-share. The published crate is unchanged by it.
-
 - `NumberParser`, `NumberParserBuilder`, `parse::<T>`, `parse_hex_float` and `parse_hex_float32`
   are gone. `IntegerFormat` reads to a `BigInt`, an `i64` or a `u64`; `DecimalFormat` to a
   `BigDecimal`; `FloatFormat` to an `f64` or an `f32`, and a hexadecimal float by
